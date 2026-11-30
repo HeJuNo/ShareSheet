@@ -7,6 +7,7 @@ import SharesheetCore
 import SpotifyMedia
 import UIKit
 import XMedia
+import YouTubeMedia
 
 enum ICloudState: Equatable {
     /// The store factory has not answered yet.
@@ -871,6 +872,8 @@ extension AppModel {
         let facebookMedia = FacebookMediaLoader(
             diagnostics: { report in await Self.writeMediaDiagnostic(report, prefix: "facebook-media") },
             session: { WebSessionStore.facebook.load() })
+        let youtubeMedia = YouTubeMediaLoader(
+            diagnostics: { report in await Self.writeMediaDiagnostic(report, prefix: "youtube-media") })
         let sessionCheck = SessionCheck(probes: [
             .init(id: "instagram", name: "Instagram", validate: { await instagramMedia.validateSession() }),
             .init(id: "x", name: "X", validate: { await xMedia.validateSession() }),
@@ -883,6 +886,7 @@ extension AppModel {
             case .x: await xMedia.download(for: url)
             case .spotify: await spotifyMedia.download(for: url)
             case .facebook: await facebookMedia.download(for: url)
+            case .youtube: await youtubeMedia.download(for: url)
             case nil: nil
             }
         }

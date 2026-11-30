@@ -6,6 +6,7 @@ import SharesheetUI
 import SpotifyMedia
 import SwiftUI
 import XMedia
+import YouTubeMedia
 
 /// One item: its screenshot, file or text on top, then title, note, tags, favorite, collection, highlights,
 /// the archive and Open in Safari. Edits are saved 1 s after the last change and when leaving the screen.
@@ -572,6 +573,7 @@ struct ItemDetailView: View {
         case .x: return XTweetID.string(from: url) != nil
         case .spotify: return SpotifyTrackID.string(from: url) != nil
         case .facebook: return true
+        case .youtube: return YouTubeVideoID.string(from: url) != nil
         }
     }
 

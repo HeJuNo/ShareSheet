@@ -290,7 +290,10 @@ actor CaptureRunner {
                 item.media = paths
                 if let caption {
                     if let derived, !item.titleManual { item.title = derived }
-                    if platform != .spotify, (item.description ?? "").isEmpty { item.description = caption }
+                    // Spotify's and YouTube's caption is the title, not post text worth keeping in the note.
+                    if platform != .spotify, platform != .youtube, (item.description ?? "").isEmpty {
+                        item.description = caption
+                    }
                 }
             }
         ) else { return false }

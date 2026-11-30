@@ -12,6 +12,10 @@ struct SocialEmbedTests {
         ("https://fb.watch/abc/", .facebook),
         ("https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT?si=abc", .spotify),
         ("https://open.spotify.com/intl-de/track/4cOdK2wGLETKBW3PvgPWqT", .spotify),
+        ("https://www.youtube.com/watch?v=aqz-KE-bpKQ", .youtube),
+        ("https://youtu.be/aqz-KE-bpKQ?si=abc", .youtube),
+        ("https://www.youtube.com/shorts/aqz-KE-bpKQ", .youtube),
+        ("https://music.youtube.com/watch?v=aqz-KE-bpKQ", .youtube),
     ])
     func recognisesSupportedPosts(link: String, platform: SocialEmbed.Platform) {
         #expect(SocialEmbed.platform(of: URL(string: link)!) == platform)
@@ -20,6 +24,8 @@ struct SocialEmbedTests {
     @Test(arguments: [
         "https://x.com/imryven", "https://example.com/x.com/status/1", "ftp://x.com/a/status/1",
         "https://open.spotify.com/album/4cOdK2wGLETKBW3PvgPWqT",
+        "https://www.youtube.com/@channel", "https://www.youtube.com/playlist?list=PL1",
+        "https://vimeo.com/12345",
     ])
     func ignoresOtherLinks(link: String) {
         #expect(SocialEmbed.platform(of: URL(string: link)!) == nil)
@@ -50,6 +56,29 @@ struct SocialEmbedTests {
         #expect(components.host == "open.spotify.com")
         #expect(components.path == "/oembed")
         #expect(components.queryItems?.first?.value == "https://open.spotify.com/track/4cOdK2wGLETKBW3PvgPWqT")
+    }
+
+    @Test func youtubeUsesItsOEmbedEndpoint() throws {
+        let link = "https://youtu.be/aqz-KE-bpKQ"
+        let endpoint = try #require(SocialEmbed.endpoint(for: URL(string: link)!))
+        let components = try #require(URLComponents(url: endpoint, resolvingAgainstBaseURL: false))
+        #expect(components.host == "www.youtube.com")
+        #expect(components.path == "/oembed")
+        let query = Dictionary(uniqueKeysWithValues: (components.queryItems ?? []).map { ($0.name, $0.value) })
+        #expect(query["url"] == link)
+        #expect(query["format"] == "json")
+    }
+
+    @Test func youtubePlayerFillsTheWidth() throws {
+        let json = #"""
+        {"html":"<iframe width=\"200\" height=\"113\" src=\"https://www.youtube.com/embed/aqz-KE-bpKQ?feature=oembed\"></iframe>",
+         "title":"Big Buck Bunny","thumbnail_url":"https://i.ytimg.com/vi/aqz-KE-bpKQ/hqdefault.jpg"}
+        """#
+        let response = try SocialEmbed.decode(Data(json.utf8))
+        let page = SocialEmbed.page(for: response, platform: .youtube)
+        #expect(page.contains("https://www.youtube.com/embed/aqz-KE-bpKQ?feature=oembed"))
+        #expect(page.contains("aspect-ratio: 16 / 9"))
+        #expect(!page.contains("widgets.js"))
     }
 
     @Test func onlyFacebookShareLinksNeedResolving() {

@@ -11,6 +11,7 @@ let package = Package(
         .library(name: "XMedia", targets: ["XMedia"]),
         .library(name: "SpotifyMedia", targets: ["SpotifyMedia"]),
         .library(name: "FacebookMedia", targets: ["FacebookMedia"]),
+        .library(name: "YouTubeMedia", targets: ["YouTubeMedia"]),
     ],
     dependencies: [
         .package(url: "https://github.com/groue/GRDB.swift", from: "7.12.0"),
@@ -33,6 +34,7 @@ let package = Package(
         .target(
             name: "FacebookMedia",
             dependencies: ["SharesheetCore", .product(name: "SwiftSoup", package: "SwiftSoup")]),
+        .target(name: "YouTubeMedia", dependencies: ["SharesheetCore"]),
         .testTarget(
             name: "SharesheetCoreTests",
             dependencies: ["SharesheetCore", .product(name: "GRDB", package: "GRDB.swift")]),
@@ -48,5 +50,8 @@ let package = Package(
         .testTarget(
             name: "FacebookMediaTests",
             dependencies: ["FacebookMedia", "SharesheetCore"]),
+        .testTarget(
+            name: "YouTubeMediaTests",
+            dependencies: ["YouTubeMedia", "SharesheetCore"]),
     ]
 )

@@ -53,6 +53,8 @@ targets:
         product: SpotifyMedia
       - package: SharesheetKit
         product: FacebookMedia
+      - package: SharesheetKit
+        product: YouTubeMedia
       - package: ZenUniffi
         product: ZenUniffi
       - target: SharesheetShare

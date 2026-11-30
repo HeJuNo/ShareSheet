@@ -4,7 +4,7 @@ import Foundation
 /// endpoints serve public posts without an account: the embed markup is rendered and captured instead.
 public enum SocialEmbed {
     public enum Platform: String, Sendable {
-        case x, instagram, facebook, spotify
+        case x, instagram, facebook, spotify, youtube
     }
 
     /// The fields of an oEmbed response this app uses.
@@ -33,7 +33,7 @@ public enum SocialEmbed {
 
     public static func platform(of url: URL) -> Platform? {
         guard url.isWebPage, var host = url.host()?.lowercased() else { return nil }
-        for prefix in ["www.", "m.", "mobile.", "web."] where host.hasPrefix(prefix) {
+        for prefix in ["www.", "m.", "mobile.", "web.", "music."] where host.hasPrefix(prefix) {
             host.removeFirst(prefix.count)
         }
         switch host {
@@ -41,8 +41,18 @@ public enum SocialEmbed {
         case "instagram.com": return .instagram
         case "facebook.com", "fb.watch", "fb.com": return .facebook
         case "open.spotify.com": return url.path().contains("/track/") ? .spotify : nil
+        case "youtube.com", "youtu.be": return isYouTubeVideo(url, host: host) ? .youtube : nil
         default: return nil
         }
+    }
+
+    /// Only video links: a channel or playlist has nothing to embed or download.
+    private static func isYouTubeVideo(_ url: URL, host: String) -> Bool {
+        let parts = url.path().split(separator: "/")
+        guard !parts.isEmpty else { return false }
+        if host == "youtu.be" { return parts.count == 1 }
+        if parts[0] == "watch" { return url.query()?.contains("v=") == true }
+        return ["shorts", "live", "embed", "v"].contains(parts[0]) && parts.count > 1
     }
 
     /// The official oEmbed request for a post, nil when `url` is not one of the supported platforms.
@@ -60,6 +70,9 @@ public enum SocialEmbed {
             base = "https://graph.facebook.com/v25.0/" + (isFacebookVideo(url) ? "oembed_video" : "oembed_post")
         case .spotify:
             base = "https://open.spotify.com/oembed"
+        case .youtube:
+            base = "https://www.youtube.com/oembed"
+            query += [URLQueryItem(name: "format", value: "json")]
         }
         var components = URLComponents(string: base)
         components?.queryItems = query
@@ -79,11 +92,12 @@ public enum SocialEmbed {
     /// A phone-sized page around the embed markup, with the platform's script that turns it into the post.
     public static func page(for response: Response, platform: Platform) -> String {
         if platform == .spotify, let card = spotifyCard(for: response) { return card }
+        if platform == .youtube { return youtubePlayer(for: response) }
         let script: String
         switch platform {
         case .x: script = #"<script async src="https://platform.twitter.com/widgets.js" charset="utf-8"></script>"#
         // Instagram's, Facebook's and Spotify's markup bring their own script.
-        case .instagram, .facebook, .spotify: script = ""
+        case .instagram, .facebook, .spotify, .youtube: script = ""
         }
         return """
             <!DOCTYPE html>
@@ -129,6 +143,26 @@ public enum SocialEmbed {
             </body>
             </html>
             """
+    }
+
+    /// The player fills the width; the oEmbed iframe's 200x113 attributes would leave a stamp in the corner.
+    private static func youtubePlayer(for response: Response) -> String {
+        """
+        <!DOCTYPE html>
+        <html>
+        <head>
+        <meta charset="utf-8">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+        body { margin: 0; background: #000; }
+        body > * { width: 100% !important; aspect-ratio: 16 / 9; height: auto !important; border: 0; }
+        </style>
+        </head>
+        <body>
+        \(response.html)
+        </body>
+        </html>
+        """
     }
 
     private static func escape(_ text: String) -> String {
