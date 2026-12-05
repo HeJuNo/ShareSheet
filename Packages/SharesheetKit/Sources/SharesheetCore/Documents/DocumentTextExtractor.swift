@@ -12,14 +12,27 @@ public enum DocumentTextExtractor {
     public static let maxCharacters = 200_000
     /// At most this many PDF pages are run through OCR; text-layer pages do not count.
     public static let maxOCRPages = 30
+    /// At most this many PDF pages are rendered for QR detection.
+    static let maxQRPages = 30
+    /// At most this many QR codes are kept per document.
+    static let maxQRCodes = 20
+    /// Upper bound for one QR payload, like `maxCharacters` for the text.
+    static let maxQRPayloadCharacters = 2_000
 
     /// A PDF page with fewer characters than this is treated as a scan and read by OCR.
     private static let minimumTextLayerCharacters = 20
 
     /// The text of the file, or `""` when it is unreadable, locked or of an unsupported type. Never throws.
-    /// OCR and PDF rendering run off the calling actor.
-    /// Cancelling the caller stops OCR within one page and returns the text read so far.
     public static func text(from url: URL, contentType: UTType) async -> String {
+        await read(from: url, contentType: contentType).text
+    }
+
+    /// The text and the QR codes of the file, empty when it is unreadable, locked or of an unsupported type.
+    /// Never throws. OCR, QR detection and PDF rendering run off the calling actor.
+    /// Cancelling the caller stops OCR and QR detection within one page and returns what was read so far.
+    public static func read(
+        from url: URL, contentType: UTType
+    ) async -> (text: String, qrCodes: [String]) {
         let cancellation = Cancellation()
         return await withTaskCancellationHandler {
             await Task.detached(priority: .userInitiated) {
@@ -57,18 +70,32 @@ public enum DocumentTextExtractor {
         func end() { lock.withLock { request = nil } }
     }
 
-    private static func extract(from url: URL, contentType: UTType, cancellation: Cancellation) -> String {
-        let raw: String
+    private static func extract(
+        from url: URL, contentType: UTType, cancellation: Cancellation
+    ) -> (text: String, qrCodes: [String]) {
+        let raw: (text: String, qrCodes: [String])
         if contentType.conforms(to: .pdf) {
-            raw = pdfText(at: url, cancellation: cancellation)
+            raw = pdfContents(at: url, cancellation: cancellation)
         } else if contentType.conforms(to: .image) {
-            raw = imageText(at: url, cancellation: cancellation)
+            raw = imageContents(at: url, cancellation: cancellation)
         } else if contentType.conforms(to: .plainText) {
-            raw = plainText(at: url)
+            raw = (plainText(at: url), [])
         } else {
-            raw = ""
+            raw = ("", [])
         }
-        return String(raw.prefix(maxCharacters))
+        return (String(raw.text.prefix(maxCharacters)), normalizedQRCodes(raw.qrCodes))
+    }
+
+    /// Drops blank codes, caps each payload and deduplicates in document order. Payloads stay verbatim:
+    /// line breaks (EPC/GiroCode) are part of the data.
+    static func normalizedQRCodes(_ codes: [String]) -> [String] {
+        var result: [String] = []
+        for code in codes where !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            let capped = String(code.prefix(maxQRPayloadCharacters))
+            if !result.contains(capped) { result.append(capped) }
+            if result.count == maxQRCodes { break }
+        }
+        return result
     }
 
     // MARK: Plain text
@@ -80,33 +107,44 @@ public enum DocumentTextExtractor {
 
     // MARK: PDF
 
-    private static func pdfText(at url: URL, cancellation: Cancellation) -> String {
-        guard let document = PDFDocument(url: url), !document.isLocked else { return "" }
+    private static func pdfContents(
+        at url: URL, cancellation: Cancellation
+    ) -> (text: String, qrCodes: [String]) {
+        guard let document = PDFDocument(url: url), !document.isLocked else { return ("", []) }
         var pages: [String] = []
+        var payloads: [String] = []
         var ocrPages = 0
         var length = 0
         for index in 0..<document.pageCount {
             if cancellation.isCancelled { break }
             guard let page = document.page(at: index) else { continue }
             var text = page.string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            if text.count < minimumTextLayerCharacters, ocrPages < maxOCRPages {
-                ocrPages += 1
-                // Page bitmaps are large; release them before the next page.
+            let needsOCR = text.count < minimumTextLayerCharacters && ocrPages < maxOCRPages
+            let scansQR = index < maxQRPages
+            if needsOCR || scansQR {
+                if needsOCR { ocrPages += 1 }
+                // Page bitmaps are large; release them before the next page. One render serves OCR and QR.
                 autoreleasepool {
                     if let image = render(page) {
-                        let recognized = recognizeText(in: image, cancellation: cancellation)
-                        if recognized.count > text.count { text = recognized }
+                        if needsOCR {
+                            let recognized = recognizeText(in: image, cancellation: cancellation)
+                            if recognized.count > text.count { text = recognized }
+                        }
+                        if scansQR {
+                            payloads.append(contentsOf: qrPayloads(in: image, cancellation: cancellation))
+                        }
                     }
                 }
                 if cancellation.isCancelled { break }  // a cancelled page is not an answer
             }
-            if !text.isEmpty {
+            if !text.isEmpty, length < maxCharacters {
                 pages.append(text)
                 length += text.count + 1
             }
-            if length >= maxCharacters { break }
+            // QR lives in the first pages: after that window the text cap may end the loop as before.
+            if length >= maxCharacters, index + 1 >= maxQRPages { break }
         }
-        return pages.joined(separator: "\n")
+        return (pages.joined(separator: "\n"), payloads)
     }
 
     /// Renders a page at 2x onto white, capped so a very large page cannot exhaust memory.
@@ -129,11 +167,27 @@ public enum DocumentTextExtractor {
 
     // MARK: Images and OCR
 
-    private static func imageText(at url: URL, cancellation: Cancellation) -> String {
+    private static func imageContents(
+        at url: URL, cancellation: Cancellation
+    ) -> (text: String, qrCodes: [String]) {
         guard let source = CGImageSourceCreateWithURL(url as CFURL, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return "" }
-        return recognizeText(in: image, cancellation: cancellation)
+        else { return ("", []) }
+        let text = recognizeText(in: image, cancellation: cancellation)
+        let qrCodes = cancellation.isCancelled ? [] : qrPayloads(in: image, cancellation: cancellation)
+        return (text, qrCodes)
+    }
+
+    /// The QR payloads on the image, in Vision's reading order.
+    private static func qrPayloads(in image: CGImage, cancellation: Cancellation) -> [String] {
+        let request = VNDetectBarcodesRequest()
+        request.symbologies = [.qr]
+        guard cancellation.begin(request) else { return [] }
+        defer { cancellation.end() }
+        guard (try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])) != nil,
+              !cancellation.isCancelled
+        else { return [] }
+        return (request.results ?? []).compactMap(\.payloadStringValue)
     }
 
     private static func recognizeText(in image: CGImage, cancellation: Cancellation) -> String {

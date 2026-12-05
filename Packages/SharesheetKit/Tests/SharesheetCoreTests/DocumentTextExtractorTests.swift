@@ -1,4 +1,6 @@
 import CoreGraphics
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import CoreText
 import Foundation
 import ImageIO
@@ -52,6 +54,37 @@ private func writeTextPDF(_ text: String, to url: URL, password: String? = nil) 
     context.beginPDFPage(nil)
     draw(text, in: context, fontSize: 24, x: 40, y: 100)
     context.endPDFPage()
+    context.closePDF()
+}
+
+/// 360x360 white bitmap with the QR code centred and a quiet zone.
+private func qrBitmap(_ payload: String) throws -> CGImage {
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(payload.utf8)
+    filter.correctionLevel = "M"
+    let code = try #require(filter.outputImage)
+    let scaled = code.transformed(by: CGAffineTransform(
+        scaleX: 300 / code.extent.width, y: 300 / code.extent.height))
+    let context = try #require(CGContext(
+        data: nil, width: 360, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 360, height: 360))
+    context.draw(try #require(CIContext().createCGImage(scaled, from: scaled.extent)),
+                 in: CGRect(x: 30, y: 30, width: 300, height: 300))
+    return try #require(context.makeImage())
+}
+
+/// A PDF with the same QR code on every page and a line of text on the first.
+private func writeQRPDF(_ payload: String, to url: URL, pages: Int = 1) throws {
+    var box = CGRect(x: 0, y: 0, width: 612, height: 400)
+    let context = try #require(CGContext(url as CFURL, mediaBox: &box, nil))
+    for page in 0..<pages {
+        context.beginPDFPage(nil)
+        draw(page == 0 ? "Rechnung" : "Seite \(page + 1)", in: context, fontSize: 24, x: 40, y: 350)
+        context.draw(try qrBitmap(payload), in: CGRect(x: 40, y: 20, width: 300, height: 300))
+        context.endPDFPage()
+    }
     context.closePDF()
 }
 
@@ -149,5 +182,49 @@ private func writeScannedPDF(_ pageTexts: [String], to url: URL) throws {
         // 30 pages of accurate OCR take far longer than this; a cancelled run ends after the page in flight.
         #expect(elapsed < .seconds(6), "took \(elapsed)")
         #expect(pages < 30, "read \(pages) pages")
+    }
+
+    @Test func qrCodeInAnImageIsRead() async throws {
+        let file = try makeTempDirectory().appending(path: "qr.png")
+        try writePNG(try qrBitmap("https://example.com/gutschein"), to: file)
+        let result = await DocumentTextExtractor.read(from: file, contentType: .png)
+        #expect(result.qrCodes == ["https://example.com/gutschein"])
+    }
+
+    @Test func qrCodeOnALaterPDFPageIsRead() async throws {
+        let file = try makeTempDirectory().appending(path: "qr.pdf")
+        try writeQRPDF("Gutschein Kaffee 4711", to: file, pages: 2)
+        let result = await DocumentTextExtractor.read(from: file, contentType: .pdf)
+        #expect(result.qrCodes == ["Gutschein Kaffee 4711"])
+        #expect(result.text.contains("Rechnung"))
+    }
+
+    @Test func theSameQRCodeTwiceIsKeptOnce() async throws {
+        let file = try makeTempDirectory().appending(path: "twice.pdf")
+        try writeQRPDF("Gutschein Kaffee", to: file, pages: 3)
+        let result = await DocumentTextExtractor.read(from: file, contentType: .pdf)
+        #expect(result.qrCodes == ["Gutschein Kaffee"])
+    }
+
+    @Test func aPayloadWithLineBreaksStaysWhole() async throws {
+        let payload = "BCD\n002\n1\nSCT\n\nKaffee GmbH\nAT611904300234573201\nEUR12.50\n\n\nGutschein"
+        let file = try makeTempDirectory().appending(path: "epc.png")
+        try writePNG(try qrBitmap(payload), to: file)
+        let result = await DocumentTextExtractor.read(from: file, contentType: .png)
+        #expect(result.qrCodes == [payload])
+    }
+
+    @Test func imagesWithoutAQRCodeHaveNone() async throws {
+        let file = try makeTempDirectory().appending(path: "text.png")
+        try writePNG(try textBitmap("Rechnung"), to: file)
+        let result = await DocumentTextExtractor.read(from: file, contentType: .png)
+        #expect(result.qrCodes.isEmpty)
+    }
+
+    @Test func qrPayloadsAreLimitedAndDeduplicated() {
+        #expect(DocumentTextExtractor.normalizedQRCodes((0..<25).map { "code\($0)" }).count == 20)
+        #expect(DocumentTextExtractor.normalizedQRCodes(["a", "a", "  "]) == ["a"])
+        #expect(DocumentTextExtractor.normalizedQRCodes([String(repeating: "x", count: 2_500)]).first?.count == 2_000)
+        #expect(DocumentTextExtractor.normalizedQRCodes(["", " \n "]).isEmpty)
     }
 }
