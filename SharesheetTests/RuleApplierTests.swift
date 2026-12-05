@@ -67,6 +67,16 @@ struct RuleApplierTests {
         #expect(try await env.store.item(item.id).tags == ["apple"])
     }
 
+    @Test func aFieldIsReadFromTheQRCodeContent() async throws {
+        let env = try ModelEnv()
+        let item = try await addDocument(env, text: "Rechnung", qrCodes: ["Gutschein Kaffee"])
+        let applier = try applier(env, [rule(
+            [RuleCondition(field: .text, op: .contains, value: "gutschein")],
+            [.setField(name: "Code", pattern: "Gutschein {Text}")])])
+        let plan = try #require(await applier.plan(for: item.id))
+        #expect(plan.fields["Code"] == .text("Kaffee"))
+    }
+
     @Test func rulesMatchTheQRCodeContent() async throws {
         let env = try ModelEnv()
         let item = try await addDocument(env, text: "Rechnung", qrCodes: ["Gutschein Kaffee"])

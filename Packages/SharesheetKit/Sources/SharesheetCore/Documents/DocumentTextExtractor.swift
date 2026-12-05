@@ -90,8 +90,9 @@ public enum DocumentTextExtractor {
     /// line breaks (EPC/GiroCode) are part of the data.
     static func normalizedQRCodes(_ codes: [String]) -> [String] {
         var result: [String] = []
-        for code in codes where !code.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+        for code in codes {
             let capped = String(code.prefix(maxQRPayloadCharacters))
+            guard !capped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { continue }
             if !result.contains(capped) { result.append(capped) }
             if result.count == maxQRCodes { break }
         }

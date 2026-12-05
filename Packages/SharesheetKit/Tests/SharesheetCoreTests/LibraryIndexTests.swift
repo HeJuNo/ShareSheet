@@ -384,6 +384,35 @@ import Testing
         #expect(try index.analysisCandidates().map(\.source) == ["_attachments/w.html"])
     }
 
+    @Test func migrationV5KeepsExistingAnalysis() throws {
+        let path = tempDB()
+        // A database at v4 with an analysed document: the upgrade adds qr_text next to the existing row.
+        do {
+            let pool = try DatabasePool(path: path.path)
+            try LibraryIndex.migrator.migrate(pool, upTo: "v4")
+            try pool.write { db in
+                try db.execute(sql: """
+                    INSERT INTO items(id, type, title, file, created, favorite, has_highlights, collection, note,
+                                      highlights, archive)
+                    VALUES ('Unsorted/Old.md', 'document', 'Old', '_attachments/old.pdf', 0, 0, 0, 'Unsorted', '', '', NULL)
+                    """)
+                try db.execute(sql: """
+                    INSERT INTO analysis(source, doc_text, keywords_json, suggested_tag)
+                    VALUES ('_attachments/old.pdf', 'Beitragsvorschreibung', '[]', NULL)
+                    """)
+            }
+        }
+        let index = try LibraryIndex(path: path)
+        let id = ItemID(relativePath: "Unsorted/Old.md")
+        #expect(try index.analysis(forItem: id)?.qrCodes == [])
+        #expect(try index.analysisText(forItem: id) == "Beitragsvorschreibung")
+        try index.setAnalysis(
+            source: "_attachments/old.pdf", text: "Beitragsvorschreibung", keywords: [], suggestedTag: nil,
+            qrCodes: ["Gutschein"])
+        #expect(try index.analysis(forItem: id)?.qrCodes == ["Gutschein"])
+        #expect(try index.search(.init(text: "Gutschein", scope: .all)).count == 1)
+    }
+
     @Test func favicons() throws {
         let index = try LibraryIndex(path: tempDB())
         #expect(try index.favicon(host: "a.b") == nil)

@@ -265,15 +265,19 @@ struct ItemDetailView: View {
                 if !analysis.qrCodes.isEmpty {
                     Section("QR Codes") {
                         ForEach(Array(analysis.qrCodes.enumerated()), id: \.offset) { _, code in
-                            if let url = Self.webURL(code) {
-                                Button {
-                                    openURL(url)
-                                } label: {
-                                    Text(verbatim: code)
-                                }
-                            } else {
+                            HStack(alignment: .firstTextBaseline) {
                                 Text(verbatim: code)
                                     .textSelection(.enabled)
+                                Spacer(minLength: 8)
+                                if let url = Self.webURL(code) {
+                                    Button {
+                                        openURL(url)
+                                    } label: {
+                                        Image(systemName: "safari")
+                                    }
+                                    .buttonStyle(.borderless)
+                                    .accessibilityLabel("Open in Safari")
+                                }
                             }
                         }
                     }
@@ -427,7 +431,7 @@ struct ItemDetailView: View {
     }
 
     /// The payload is a link only when it is an http(s) address; everything else stays text.
-    private static func webURL(_ payload: String) -> URL? {
+    static func webURL(_ payload: String) -> URL? {
         let trimmed = payload.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: trimmed),
               let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https"

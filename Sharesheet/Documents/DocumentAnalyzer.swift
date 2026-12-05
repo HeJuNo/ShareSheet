@@ -9,22 +9,27 @@ enum TagMode: String, Sendable {
 /// Reads the text of saved files and pages, stores keywords in the index and, depending on the mode, tags them.
 /// One item at a time; nothing leaves the device.
 actor DocumentAnalyzer {
+    typealias Read = @Sendable (URL, UTType) async -> (text: String, qrCodes: [String])
+
     private let store: any ItemStore
     private let index: LibraryIndex
     private let tagger: any DocumentTagging
     private let rules: (any RuleApplying)?
     private let tagMode: @Sendable () -> TagMode
+    private let read: Read
     private var tail: Task<Void, Never>?
 
     init(
         store: any ItemStore, index: LibraryIndex, tagger: any DocumentTagging,
-        tagMode: @escaping @Sendable () -> TagMode, rules: (any RuleApplying)? = nil
+        tagMode: @escaping @Sendable () -> TagMode, rules: (any RuleApplying)? = nil,
+        read: @escaping Read = { await DocumentTextExtractor.read(from: $0, contentType: $1) }
     ) {
         self.store = store
         self.index = index
         self.tagger = tagger
         self.tagMode = tagMode
         self.rules = rules
+        self.read = read
     }
 
     /// Analyzes every item that has no analysis yet. Returns how many were analyzed; items whose file is not on
@@ -86,7 +91,7 @@ actor DocumentAnalyzer {
             } catch {
                 return false  // downloading, not found or unreadable store: try again next run
             }
-            let contents = await DocumentTextExtractor.read(from: url, contentType: type)
+            let contents = await read(url, type)
             text = contents.text
             qrCodes = contents.qrCodes
         } else {

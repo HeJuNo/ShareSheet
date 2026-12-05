@@ -463,6 +463,24 @@ struct DocumentAnalyzerTests {
         #expect(keywords.first?.term.lowercased() == "hobelbank")
     }
 
+    @Test func qrCodesFromTheReaderReachTheIndexAndTheRules() async throws {
+        let env = try ModelEnv()
+        let file = env.base.appending(path: "qr.png")
+        try writeQRPNG("Gutschein Kaffee", to: file)
+        let item = try await env.store.create(
+            ItemDraft(type: .document, title: "QR", fileSource: file), in: .unsorted)
+        try env.index.upsert(item)
+        let index = env.index
+        let rules = RecordingRules(probe: { try? index.analysisText(forItem: $0) })
+        let runner = DocumentAnalyzer(
+            store: env.store, index: env.index, tagger: FakeTagger(), tagMode: { .off }, rules: rules,
+            read: { _, _ in ("Rechnung Mai", ["Gutschein Kaffee"]) })
+        #expect(await runner.runPending() == 1)
+        #expect(try env.index.analysis(forItem: item.id)?.qrCodes == ["Gutschein Kaffee"])
+        #expect(rules.probes.first??.contains("Gutschein Kaffee") == true)
+        #expect(try env.index.search(LibraryQuery(text: "Gutschein", scope: .all)).count == 1)
+    }
+
     @Test(.enabled(if: barcodeDetectionRunsHere))
     func qrCodeInAnImageIsStoredAndGivenToTheRules() async throws {
         let env = try ModelEnv()
