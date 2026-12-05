@@ -86,6 +86,8 @@ public struct AnalysisCandidate: Equatable, Sendable {
 public struct ItemAnalysis: Equatable, Sendable {
     public var keywords: [Keyword]
     public var suggestedTag: String?
+    /// Contents of the QR codes read from the file, in document order.
+    public var qrCodes: [String]
 }
 
 /// Rebuildable SQLite index of the Markdown library. Written by the app, opened read-only by the share extension.
@@ -181,7 +183,17 @@ public final class LibraryIndex: Sendable {
                 t.column("doc_text")
                 t.column("keywords")
             }
-            for key in try Int64.fetchAll(db, sql: "SELECT key FROM items") { try refreshFTS(key: key, db) }
+            // The analysis table is new and empty here, so no document text exists yet; the current refresh reads
+            // the qr_text column (added in v5) that must not be referenced while migrating through v2.
+            for key in try Int64.fetchAll(db, sql: "SELECT key FROM items") {
+                try db.execute(sql: """
+                    INSERT INTO items_fts(rowid, title, note, description, url, highlights, archive_text, doc_text, keywords)
+                    SELECT items.key, items.title, items.note, COALESCE(items.description, ''), COALESCE(items.url, ''),
+                           items.highlights,
+                           COALESCE((SELECT text FROM archive_text WHERE archive = items.archive), ''), '', ''
+                    FROM items WHERE items.key = ?
+                    """, arguments: [key])
+            }
         }
         migrator.registerMigration("v3") { db in
             try db.create(table: "item_fields") { t in
@@ -201,6 +213,12 @@ public final class LibraryIndex: Sendable {
                 t.column("status", .text).notNull()
                 t.column("http_status", .integer)
                 t.column("checked", .double).notNull()
+            }
+        }
+        // QR payloads per analysed file, JSON; payloads may contain line breaks, so not one per line.
+        migrator.registerMigration("v5") { db in
+            try db.alter(table: "analysis") { t in
+                t.add(column: "qr_text", .text).notNull().defaults(to: "[]")
             }
         }
         return migrator
@@ -246,8 +264,8 @@ public final class LibraryIndex: Sendable {
                     arguments: [move.to, move.from])
                 try db.execute(
                     sql: """
-                        INSERT OR IGNORE INTO analysis(source, doc_text, keywords_json, suggested_tag)
-                        SELECT ?, doc_text, keywords_json, suggested_tag FROM analysis WHERE source = ?
+                        INSERT OR IGNORE INTO analysis(source, doc_text, keywords_json, suggested_tag, qr_text)
+                        SELECT ?, doc_text, keywords_json, suggested_tag, qr_text FROM analysis WHERE source = ?
                         """, arguments: [move.to, move.from])
             }
         }
@@ -268,14 +286,19 @@ public final class LibraryIndex: Sendable {
     }
 
     /// `text` is the extracted document text of a file, nil for an archive (its text lives in `archive_text`).
-    public func setAnalysis(source: String, text: String?, keywords: [Keyword], suggestedTag: String?) throws {
+    public func setAnalysis(
+        source: String, text: String?, keywords: [Keyword], suggestedTag: String?, qrCodes: [String] = []
+    ) throws {
         let json = String(decoding: try JSONEncoder().encode(keywords), as: UTF8.self)
+        let qrJSON = String(decoding: try JSONEncoder().encode(qrCodes), as: UTF8.self)
         try pool.write { db in
             try db.execute(sql: """
-                INSERT INTO analysis(source, doc_text, keywords_json, suggested_tag) VALUES (?, ?, ?, ?)
+                INSERT INTO analysis(source, doc_text, keywords_json, suggested_tag, qr_text)
+                VALUES (?, ?, ?, ?, ?)
                 ON CONFLICT(source) DO UPDATE SET doc_text = excluded.doc_text,
-                    keywords_json = excluded.keywords_json, suggested_tag = excluded.suggested_tag
-                """, arguments: [source, text ?? "", json, suggestedTag])
+                    keywords_json = excluded.keywords_json, suggested_tag = excluded.suggested_tag,
+                    qr_text = excluded.qr_text
+                """, arguments: [source, text ?? "", json, suggestedTag, qrJSON])
             try Self.refreshFTS(source: source, db)
         }
     }
@@ -350,30 +373,42 @@ public final class LibraryIndex: Sendable {
     public func analysis(forItem id: ItemID) throws -> ItemAnalysis? {
         try pool.read { db in
             guard let row = try Row.fetchOne(db, sql: """
-                SELECT analysis.keywords_json, analysis.suggested_tag FROM items
+                SELECT analysis.keywords_json, analysis.suggested_tag, analysis.qr_text FROM items
                 JOIN analysis ON analysis.source = COALESCE(items.file, items.archive)
                 WHERE items.id = ?
                 """, arguments: [id.relativePath]) else { return nil }
             let json: String = row["keywords_json"]
             let keywords = (try? JSONDecoder().decode([Keyword].self, from: Data(json.utf8))) ?? []
             return ItemAnalysis(
-                keywords: keywords.sorted { $0.score > $1.score }, suggestedTag: row["suggested_tag"])
+                keywords: keywords.sorted { $0.score > $1.score }, suggestedTag: row["suggested_tag"],
+                qrCodes: Self.qrCodes(from: row["qr_text"]))
         }
     }
 
-    /// The document text of a file item, or the archive text of a web item.
+    /// The document text of a file item plus its QR codes, or the archive text of a web item.
     public func analysisText(forItem id: ItemID) throws -> String? {
         try pool.read { db in
             guard let row = try Row.fetchOne(
                 db, sql: "SELECT file, archive FROM items WHERE id = ?", arguments: [id.relativePath]) else { return nil }
             if let file: String = row["file"] {
-                return try String.fetchOne(db, sql: "SELECT doc_text FROM analysis WHERE source = ?", arguments: [file])
+                guard let analysis = try Row.fetchOne(
+                    db, sql: "SELECT doc_text, qr_text FROM analysis WHERE source = ?", arguments: [file])
+                else { return nil }
+                let text: String = analysis["doc_text"]
+                return ([text] + Self.qrCodes(from: analysis["qr_text"]))
+                    .filter { !$0.isEmpty }.joined(separator: "\n")
             }
             if let archive: String = row["archive"] {
                 return try String.fetchOne(db, sql: "SELECT text FROM archive_text WHERE archive = ?", arguments: [archive])
             }
             return nil
         }
+    }
+
+    /// The QR payloads stored as JSON; unusable JSON reads as none.
+    private static func qrCodes(from json: String?) -> [String] {
+        guard let json else { return [] }
+        return (try? JSONDecoder().decode([String].self, from: Data(json.utf8))) ?? []
     }
 
     /// Matches exact tokens (one FTS query per term; no prefix matching).
@@ -681,19 +716,23 @@ public final class LibraryIndex: Sendable {
     private static func refreshFTS(key: Int64, _ db: Database) throws {
         try db.execute(sql: "DELETE FROM items_fts WHERE rowid = ?", arguments: [key])
         let analysis = try Row.fetchOne(db, sql: """
-            SELECT analysis.doc_text, analysis.keywords_json FROM items
+            SELECT analysis.doc_text, analysis.keywords_json, analysis.qr_text FROM items
             JOIN analysis ON analysis.source = COALESCE(items.file, items.archive) WHERE items.key = ?
             """, arguments: [key])
         let docText: String = analysis?["doc_text"] ?? ""
         let json: String = analysis?["keywords_json"] ?? "[]"
+        let qrJSON: String = analysis?["qr_text"] ?? "[]"
         let keywords = ((try? JSONDecoder().decode([Keyword].self, from: Data(json.utf8))) ?? [])
             .map(\.term).joined(separator: " ")
+        // QR payloads are searchable like document text; analysis.doc_text itself stays untouched.
+        let ftsText = ([docText] + Self.qrCodes(from: qrJSON))
+            .filter { !$0.isEmpty }.joined(separator: "\n")
         try db.execute(sql: """
             INSERT INTO items_fts(rowid, title, note, description, url, highlights, archive_text, doc_text, keywords)
             SELECT items.key, items.title, items.note, COALESCE(items.description, ''), COALESCE(items.url, ''),
                    items.highlights, COALESCE((SELECT text FROM archive_text WHERE archive = items.archive), ''), ?, ?
             FROM items WHERE items.key = ?
-            """, arguments: [docText, keywords, key])
+            """, arguments: [ftsText, keywords, key])
     }
 
     private static func refreshFTS(source: String, _ db: Database) throws {

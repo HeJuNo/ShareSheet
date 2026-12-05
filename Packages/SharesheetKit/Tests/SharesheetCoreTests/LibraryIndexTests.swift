@@ -456,4 +456,42 @@ import Testing
         try index.replaceAll(with: [a, item("Unsorted/2.md", ["Betrag": .number(5)])])
         #expect(try index.fieldValues(.init(text: "Tesla", scope: .all)) == ["Betrag": [1]])
     }
+
+    @Test func qrCodesAreStoredSearchableAndPartOfTheRuleText() throws {
+        let index = try LibraryIndex(path: tempDB())
+        let item = Item.fixture(id: "Unsorted/QR.md", file: "_attachments/qr.png")
+        try index.replaceAll(with: [item])
+        try index.setAnalysis(
+            source: "_attachments/qr.png", text: "Rechnung Mai", keywords: [], suggestedTag: nil,
+            qrCodes: ["https://example.com/pay", "Gutschein Kaffee"])
+        let analysis = try #require(try index.analysis(forItem: item.id))
+        #expect(analysis.qrCodes == ["https://example.com/pay", "Gutschein Kaffee"])
+        #expect(try index.analysisText(forItem: item.id)
+            == "Rechnung Mai\nhttps://example.com/pay\nGutschein Kaffee")
+        #expect(try index.search(.init(text: "Gutschein", scope: .all)).count == 1)
+    }
+
+    @Test func analyzingAgainReplacesTheQRCodes() throws {
+        let index = try LibraryIndex(path: tempDB())
+        let item = Item.fixture(id: "Unsorted/QR.md", file: "_attachments/qr.png")
+        try index.replaceAll(with: [item])
+        try index.setAnalysis(source: "_attachments/qr.png", text: "x", keywords: [], suggestedTag: nil, qrCodes: ["alt"])
+        try index.setAnalysis(source: "_attachments/qr.png", text: "x", keywords: [], suggestedTag: nil, qrCodes: ["neu"])
+        #expect(try index.analysis(forItem: item.id)?.qrCodes == ["neu"])
+        #expect(try index.search(.init(text: "alt", scope: .all)).isEmpty)
+        #expect(try index.search(.init(text: "neu", scope: .all)).count == 1)
+    }
+
+    @Test func carriedAttachmentDataCopiesQRCodes() throws {
+        let index = try LibraryIndex(path: tempDB())
+        let old = Item.fixture(id: "Unsorted/Old.md", file: "_attachments/qr.png")
+        try index.replaceAll(with: [old])
+        try index.setAnalysis(
+            source: "_attachments/qr.png", text: "x", keywords: [], suggestedTag: nil, qrCodes: ["Gutschein"])
+        try index.carryAttachmentData([AttachmentMove(from: "_attachments/qr.png", to: "Unsorted/qr.png")])
+        var moved = old
+        moved.file = "Unsorted/qr.png"
+        try index.replaceAll(with: [moved])
+        #expect(try index.analysis(forItem: moved.id)?.qrCodes == ["Gutschein"])
+    }
 }
