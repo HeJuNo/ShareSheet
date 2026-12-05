@@ -36,12 +36,12 @@ struct SettingsView: View {
                     LabeledContent {
                         switch model.iCloudState {
                         case .unknown: Text("Checking…")
-                        case .available: Text("Available")
+                        case .available: Text("iCloud Drive")
                         case .local: Text("Local backup")
                         case .unavailable: Text("Unavailable")
                         }
                     } label: {
-                        Label("iCloud Drive", systemImage: iCloudIcon)
+                        Label("Library", systemImage: iCloudIcon)
                     }
                     if model.isUsingLocalLibrary {
                         Button("Use iCloud Drive") { confirmsUseICloud = true }

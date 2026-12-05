@@ -274,6 +274,8 @@ struct ItemDetailView: View {
                                         openURL(url)
                                     } label: {
                                         Image(systemName: "safari")
+                                            .frame(minWidth: 44, minHeight: 44)
+                                            .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.borderless)
                                     .accessibilityLabel("Open in Safari")
