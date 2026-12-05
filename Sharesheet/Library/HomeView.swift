@@ -41,6 +41,12 @@ struct HomeView: View {
                                     .foregroundStyle(.secondary)
                             }
                         }
+                        if model.isUsingLocalLibrary {
+                            Section {
+                                Label("Using local backup", systemImage: "externaldrive")
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
                         library
                     }
                 }

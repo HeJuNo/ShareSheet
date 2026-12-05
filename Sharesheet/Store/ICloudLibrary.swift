@@ -13,6 +13,13 @@ actor ICloudLibrary {
         self.locate = locate
     }
 
+    /// Forgets the resolved store, so the next call locates the library again.
+    func reset() {
+        resolving?.cancel()
+        resolving = nil
+        store = nil
+    }
+
     /// Without a library the next call asks again.
     func resolve() async -> (any ItemStore)? {
         if let store { return store }

@@ -14,10 +14,20 @@ struct SettingsView: View {
         })
     @State private var loginService: AccountService?
     @State private var confirmingSignOut: AccountService?
+    @State private var confirmsUseICloud = false
+    @State private var showsStillUnavailable = false
     @AppStorage(AnalysisSettings.enabledKey) private var analyzeDocuments = AnalysisSettings.defaultEnabled
     @AppStorage(AnalysisSettings.tagModeKey) private var tagMode = AnalysisSettings.defaultTagMode.rawValue
     @AppStorage(TrashSettings.autoEmptyKey) private var trashAutoEmpty = TrashSettings.defaultAutoEmpty
     @AppStorage(TrashSettings.daysKey) private var trashDays = TrashSettings.defaultDays
+
+    private var iCloudIcon: String {
+        switch model.iCloudState {
+        case .unavailable: "icloud.slash"
+        case .local: "externaldrive"
+        case .available, .unknown: "icloud"
+        }
+    }
 
     var body: some View {
         NavigationStack {
@@ -27,15 +37,37 @@ struct SettingsView: View {
                         switch model.iCloudState {
                         case .unknown: Text("Checking…")
                         case .available: Text("Available")
+                        case .local: Text("Local backup")
                         case .unavailable: Text("Unavailable")
                         }
                     } label: {
-                        Label("iCloud Drive", systemImage: model.iCloudState == .unavailable ? "icloud.slash" : "icloud")
+                        Label("iCloud Drive", systemImage: iCloudIcon)
+                    }
+                    if model.isUsingLocalLibrary {
+                        Button("Use iCloud Drive") { confirmsUseICloud = true }
                     }
                     if model.lastImportProblemCount > 0 {
                         Label("Shares not imported: \(model.lastImportProblemCount)", systemImage: "exclamationmark.triangle")
                             .foregroundStyle(.orange)
                     }
+                }
+                .confirmationDialog(
+                    "Switch to iCloud Drive?", isPresented: $confirmsUseICloud, titleVisibility: .visible
+                ) {
+                    Button("Use iCloud Drive") {
+                        Task {
+                            await model.switchToICloudLibrary()
+                            if model.isUsingLocalLibrary { showsStillUnavailable = true }
+                        }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Local items stay in the backup and will no longer appear in the app.")
+                }
+                .alert("iCloud is still unavailable", isPresented: $showsStillUnavailable) {
+                    Button("OK") {}
+                } message: {
+                    Text("The local backup stays active.")
                 }
                 Section {
                     ForEach(AccountService.allCases) { service in
@@ -62,15 +94,15 @@ struct SettingsView: View {
                             }
                         }
                     }
-                    .disabled(isRebuilding || !model.isICloudAvailable)
+                    .disabled(isRebuilding || !model.isLibraryAvailable)
                     Button("Capture pending now (\(model.pendingCaptureCount))") {
                         model.startCaptures()
                     }
-                    .disabled(model.pendingCaptureCount == 0 || !model.isICloudAvailable)
+                    .disabled(model.pendingCaptureCount == 0 || !model.isLibraryAvailable)
                     Button("Retry failed captures (\(model.failedCaptureCount))") {
                         Task { await model.retryFailedCaptures() }
                     }
-                    .disabled(model.failedCaptureCount == 0 || !model.isICloudAvailable)
+                    .disabled(model.failedCaptureCount == 0 || !model.isLibraryAvailable)
                 }
                 Section {
                     Toggle("Empty Trash automatically", isOn: $trashAutoEmpty)
@@ -110,7 +142,7 @@ struct SettingsView: View {
                         .foregroundStyle(.red)
                     }
                     Button("Analyze all again") { confirmsAnalyzeAgain = true }
-                        .disabled(!analyzeDocuments || !model.isICloudAvailable)
+                        .disabled(!analyzeDocuments || !model.isLibraryAvailable)
                         .confirmationDialog(
                             "Analyze all documents again?", isPresented: $confirmsAnalyzeAgain, titleVisibility: .visible
                         ) {

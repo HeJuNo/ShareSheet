@@ -19,6 +19,27 @@ func waitUntil(
     }
 }
 
+/// The active library kind a model reads; changeable mid-test to simulate the switch.
+private final class KindBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: LibraryLocation.Kind?
+
+    init(_ kind: LibraryLocation.Kind?) { storage = kind }
+
+    var kind: LibraryLocation.Kind? {
+        get { lock.withLock { storage } }
+        set { lock.withLock { storage = newValue } }
+    }
+}
+
+private final class Counter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var count = 0
+
+    var value: Int { lock.withLock { count } }
+    func increment() { lock.withLock { count += 1 } }
+}
+
 @MainActor
 struct ModelEnv {
     let base: URL
@@ -38,13 +59,17 @@ struct ModelEnv {
     }
 
     func model(
-        iCloud: Bool = true, temporaryRoot: URL? = nil, redirects: MoveRedirects = MoveRedirects(), rulesRoot: URL? = nil
+        iCloud: Bool = true, temporaryRoot: URL? = nil, redirects: MoveRedirects = MoveRedirects(),
+        rulesRoot: URL? = nil, libraryKind: @escaping @Sendable () -> LibraryLocation.Kind? = { nil },
+        useICloud: @escaping @Sendable () -> Void = {},
+        resetLibrary: @escaping @Sendable () async -> Void = {}
     ) -> AppModel {
         let store = self.store
         return AppModel(
             storeFactory: { iCloud ? store : nil }, index: index, inbox: inbox, runner: nil,
             extensionTemporaryRoot: temporaryRoot, redirects: redirects,
-            rulesRoot: { if let rulesRoot { rulesRoot } else { await ICloudLocator.libraryRoot() } })
+            rulesRoot: { if let rulesRoot { rulesRoot } else { await ICloudLocator.libraryRoot() } },
+            libraryKind: { libraryKind() }, useICloudLibrary: useICloud, resetLibrary: resetLibrary)
     }
 
     func enqueueText(_ title: String) throws {
@@ -167,6 +192,43 @@ struct AppModelTests {
         await model.refresh()
 
         #expect(model.iCloudState == .available)
+    }
+
+    @Test func aLocalLibraryIsUsableAndShownAsLocal() async throws {
+        let env = try ModelEnv()
+        _ = try await env.store.create(ItemDraft(type: .text, title: "Local note"), in: .unsorted)
+        let model = env.model(libraryKind: { .local })
+        await model.refresh()
+        #expect(model.iCloudState == .local)
+        #expect(model.isUsingLocalLibrary)
+        #expect(model.isLibraryAvailable)
+        #expect(!model.isICloudAvailable)
+        #expect(model.counts.all == 1)
+    }
+
+    @Test func switchingBackToICloudDropsTheLocalAnalysis() async throws {
+        let env = try ModelEnv()
+        let file = env.base.appending(path: "scan.pdf")
+        try Data("%PDF".utf8).write(to: file)
+        let item = try await env.store.create(
+            ItemDraft(type: .document, title: "T", fileSource: file), in: .unsorted)
+        try env.index.upsert(item)
+        try env.index.setAnalysis(
+            source: try #require(item.file), text: "x", keywords: [], suggestedTag: nil, qrCodes: ["Gutschein"])
+        let kind = KindBox(.local)
+        let resets = Counter()
+        let model = env.model(
+            libraryKind: { kind.kind }, useICloud: { kind.kind = .iCloud },
+            resetLibrary: { resets.increment() })
+        await model.refresh()
+        #expect(model.iCloudState == .local)
+        #expect(try env.index.analysis(forItem: item.id)?.qrCodes == ["Gutschein"])
+
+        await model.switchToICloudLibrary()
+
+        #expect(model.iCloudState == .available)
+        #expect(resets.value == 1)
+        #expect(try env.index.analysis(forItem: item.id) == nil)
     }
 
     @Test func deletingAMissingItemThrows() async throws {

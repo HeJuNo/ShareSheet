@@ -13,6 +13,8 @@ enum ICloudState: Equatable {
     /// The store factory has not answered yet.
     case unknown
     case available
+    /// iCloud is unavailable; the library lives in the local backup folder.
+    case local
     case unavailable
 }
 
@@ -62,6 +64,9 @@ enum TrashSettings {
 
     private(set) var iCloudState = ICloudState.unknown
     var isICloudAvailable: Bool { iCloudState == .available }
+    var isUsingLocalLibrary: Bool { iCloudState == .local }
+    /// True whenever a library exists, iCloud or local; captures and analysis work in both.
+    var isLibraryAvailable: Bool { iCloudState != .unavailable }
     private(set) var counts = LibraryCounts()
     /// Extra copies beyond one per canonical URL; the home screen's Cleanup row shows it.
     private(set) var duplicateCopyCount = 0
@@ -106,6 +111,9 @@ enum TrashSettings {
     let rulesStatus: RulesStatus
     @ObservationIgnored private let ruleApplier: RuleApplier?
     @ObservationIgnored private let rulesRoot: () async -> URL?
+    @ObservationIgnored private let libraryKind: @Sendable () async -> LibraryLocation.Kind?
+    @ObservationIgnored private let useICloudLibrary: @Sendable () -> Void
+    @ObservationIgnored private let resetLibrary: @Sendable () async -> Void
     @ObservationIgnored private var analysisTask: Task<Void, Never>?
     @ObservationIgnored private var analysisRequested = false
     @ObservationIgnored private var faviconCache: [String: Data?] = [:]
@@ -119,10 +127,16 @@ enum TrashSettings {
         defaults: UserDefaults = .standard,
         isForeground: @escaping @Sendable () async -> Bool = { true },
         redirects: MoveRedirects = MoveRedirects(), rulesStatus: RulesStatus = RulesStatus(),
-        ruleApplier: RuleApplier? = nil, rulesRoot: @escaping () async -> URL? = { await ICloudLocator.libraryRoot() }
+        ruleApplier: RuleApplier? = nil, rulesRoot: @escaping () async -> URL? = { await ICloudLocator.libraryRoot() },
+        libraryKind: @escaping @Sendable () async -> LibraryLocation.Kind? = { await ICloudLocator.location()?.kind },
+        useICloudLibrary: @escaping @Sendable () -> Void = { ICloudLocator.useICloudLibrary() },
+        resetLibrary: @escaping @Sendable () async -> Void = {}
     ) {
         self.ruleApplier = ruleApplier
         self.rulesRoot = rulesRoot
+        self.libraryKind = libraryKind
+        self.useICloudLibrary = useICloudLibrary
+        self.resetLibrary = resetLibrary
         self.redirects = redirects
         self.rulesStatus = rulesStatus
         self.isForeground = isForeground
@@ -261,11 +275,27 @@ enum TrashSettings {
     private func resolveStore() async -> (any ItemStore)? {
         if let store { return store }
         let resolved = await storeFactory()
-        iCloudState = resolved == nil ? .unavailable : .available
-        guard let resolved else { return nil }
+        guard let resolved else {
+            iCloudState = .unavailable
+            return nil
+        }
+        iCloudState = await libraryKind() == .local ? .local : .available
         store = resolved
         listen(to: resolved)
         return resolved
+    }
+
+    /// Leaves the local backup for iCloud. Local entries stay in their folder and are not merged.
+    func switchToICloudLibrary() async {
+        useICloudLibrary()
+        changesTask?.cancel()
+        changesTask = nil
+        store = nil
+        didConsolidateAttachments = false
+        iCloudState = .unknown
+        try? index.clearAnalysis()
+        await resetLibrary()
+        await refresh()
     }
 
     private func listen(to store: any ItemStore) {
@@ -379,7 +409,7 @@ enum TrashSettings {
 
     /// Runs pending captures now; a request while a run is going makes it run once more.
     func startCaptures() {
-        guard let runner, isICloudAvailable else { return }
+        guard let runner, isLibraryAvailable else { return }
         if captureTask != nil {
             captureRequested = true
             return
@@ -401,7 +431,7 @@ enum TrashSettings {
     /// Analyzes new documents and pages once running captures have ended (a page is read from its archive text,
     /// which the capture writes); a request while a run is going makes it run once more.
     private func startAnalysis() {
-        guard analyzer != nil, isICloudAvailable else { return }
+        guard analyzer != nil, isLibraryAvailable else { return }
         if analysisTask != nil {
             analysisRequested = true
             return
@@ -906,7 +936,8 @@ extension AppModel {
             extensionTemporaryRoot: AppGroup.containerURL()?.appending(path: AppGroup.temporaryFolderName, directoryHint: .isDirectory),
             analyzer: analyzer, sessionCheck: sessionCheck,
             linkCheck: { await linkChecker.check($0) }, isForeground: isForeground,
-            redirects: redirects, rulesStatus: rulesStatus, ruleApplier: rules)
+            redirects: redirects, rulesStatus: rulesStatus, ruleApplier: rules,
+            resetLibrary: { await library.reset() })
     }
 
     /// A failed Instagram media download leaves a report in the library's hidden `.diagnostics` folder.
