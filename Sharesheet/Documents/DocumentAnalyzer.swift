@@ -71,6 +71,7 @@ actor DocumentAnalyzer {
     /// False when the item was skipped (file not available yet, item gone) and left without an analysis row.
     private func analyze(_ candidate: AnalysisCandidate) async -> Bool {
         let text: String
+        var qrCodes: [String] = []
         if candidate.isFile {
             // Decide by extension before touching the store: asking for the file would start an iCloud
             // download, and only PDFs, images and text files are read.
@@ -85,7 +86,9 @@ actor DocumentAnalyzer {
             } catch {
                 return false  // downloading, not found or unreadable store: try again next run
             }
-            text = await DocumentTextExtractor.text(from: url, contentType: type)
+            let contents = await DocumentTextExtractor.read(from: url, contentType: type)
+            text = contents.text
+            qrCodes = contents.qrCodes
         } else {
             // The archive text arrives with the capture; until then leave no row so a later run retries.
             guard let archiveText = try? index.analysisText(forItem: candidate.id), !archiveText.isEmpty else { return false }
@@ -94,7 +97,9 @@ actor DocumentAnalyzer {
         if Task.isCancelled { return false }
 
         // Keywords first: the document frequencies must count only the other documents.
-        let counts = KeywordExtractor.termCounts(in: text)
+        // QR contents count like document text, so a voucher's code becomes searchable like its heading.
+        let keywordText = ([text] + qrCodes).filter { !$0.isEmpty }.joined(separator: "\n")
+        let counts = KeywordExtractor.termCounts(in: keywordText)
         var keywords: [Keyword] = []
         if !counts.isEmpty {
             // One index query per term: only the most frequent terms of the document are candidates.
@@ -138,7 +143,8 @@ actor DocumentAnalyzer {
         }
 
         try? index.setAnalysis(
-            source: candidate.source, text: candidate.isFile ? text : nil, keywords: keywords, suggestedTag: suggestion)
+            source: candidate.source, text: candidate.isFile ? text : nil, keywords: keywords,
+            suggestedTag: suggestion, qrCodes: qrCodes)
         return true
     }
 }

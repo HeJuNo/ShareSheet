@@ -41,12 +41,15 @@ struct RuleApplierTests {
     }
 
     @discardableResult
-    private func addDocument(_ env: ModelEnv, text: String, in collection: CollectionPath = .unsorted) async throws -> Item {
+    private func addDocument(
+        _ env: ModelEnv, text: String, qrCodes: [String] = [], in collection: CollectionPath = .unsorted
+    ) async throws -> Item {
         let file = env.base.appending(path: "scan-\(UUID().uuidString).pdf")
         try Data("%PDF".utf8).write(to: file)
         let item = try await env.store.create(ItemDraft(type: .document, title: "Scan", fileSource: file), in: collection)
         try env.index.upsert(item)
-        try env.index.setAnalysis(source: try #require(item.file), text: text, keywords: [], suggestedTag: nil)
+        try env.index.setAnalysis(
+            source: try #require(item.file), text: text, keywords: [], suggestedTag: nil, qrCodes: qrCodes)
         return item
     }
 
@@ -62,6 +65,16 @@ struct RuleApplierTests {
         #expect(try await env.store.item(item.id).tags == ["apple"])
         await applier.apply(to: item.id)
         #expect(try await env.store.item(item.id).tags == ["apple"])
+    }
+
+    @Test func rulesMatchTheQRCodeContent() async throws {
+        let env = try ModelEnv()
+        let item = try await addDocument(env, text: "Rechnung", qrCodes: ["Gutschein Kaffee"])
+        let applier = try applier(env, [rule(
+            [RuleCondition(field: .text, op: .contains, value: "gutschein")],
+            [.addTag("Gutschein")])])
+        let plan = try #require(await applier.plan(for: item.id))
+        #expect(plan.tags == ["Gutschein"])
     }
 
     @Test func movesAPdfFromUnsortedToANewCollectionAndUpdatesTheIndex() async throws {

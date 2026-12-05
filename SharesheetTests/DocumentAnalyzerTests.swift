@@ -1,7 +1,11 @@
 import CoreGraphics
+import CoreImage
+import CoreImage.CIFilterBuiltins
 import CoreText
 import Foundation
+import ImageIO
 import Testing
+import UniformTypeIdentifiers
 @testable import Sharesheet
 import SharesheetCore
 
@@ -116,6 +120,38 @@ private final class SpyStore: ItemStore, @unchecked Sendable {
         try await base.deleteCollection(path, moveItemsTo: destination)
     }
     func changes() -> AsyncStream<Void> { base.changes() }
+}
+
+/// Vision's barcode detection fails in the simulator with "Could not create inference context"; the detection
+/// itself is covered on macOS by the package tests, this wiring test runs on the device.
+private let barcodeDetectionRunsHere: Bool = {
+    #if targetEnvironment(simulator)
+    false
+    #else
+    true
+    #endif
+}()
+
+private func writeQRPNG(_ payload: String, to url: URL) throws {
+    let filter = CIFilter.qrCodeGenerator()
+    filter.message = Data(payload.utf8)
+    filter.correctionLevel = "M"
+    let code = try #require(filter.outputImage)
+    let scaled = code.transformed(by: CGAffineTransform(
+        scaleX: 300 / code.extent.width, y: 300 / code.extent.height))
+    // White canvas with a quiet zone: Vision needs the margin around the code.
+    let context = try #require(CGContext(
+        data: nil, width: 360, height: 360, bitsPerComponent: 8, bytesPerRow: 0,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
+    context.setFillColor(CGColor(gray: 1, alpha: 1))
+    context.fill(CGRect(x: 0, y: 0, width: 360, height: 360))
+    context.draw(try #require(CIContext().createCGImage(scaled, from: scaled.extent)),
+                 in: CGRect(x: 30, y: 30, width: 300, height: 300))
+    let image = try #require(context.makeImage())
+    let destination = try #require(CGImageDestinationCreateWithURL(
+        url as CFURL, UTType.png.identifier as CFString, 1, nil))
+    CGImageDestinationAddImage(destination, image, nil)
+    #expect(CGImageDestinationFinalize(destination))
 }
 
 @MainActor
@@ -425,5 +461,20 @@ struct DocumentAnalyzerTests {
         #expect(await analyzer(env, tagger: FakeTagger(), mode: .off).runPending() == 1)
         let keywords = try #require(try env.index.analysis(forItem: item.id)).keywords
         #expect(keywords.first?.term.lowercased() == "hobelbank")
+    }
+
+    @Test(.enabled(if: barcodeDetectionRunsHere))
+    func qrCodeInAnImageIsStoredAndGivenToTheRules() async throws {
+        let env = try ModelEnv()
+        let file = env.base.appending(path: "qr.png")
+        try writeQRPNG("Gutschein Kaffee", to: file)
+        let item = try await env.store.create(
+            ItemDraft(type: .document, title: "QR", fileSource: file), in: .unsorted)
+        try env.index.upsert(item)
+        let index = env.index
+        let rules = RecordingRules(probe: { try? index.analysisText(forItem: $0) })
+        #expect(await analyzer(env, tagger: FakeTagger(), mode: .off, rules: rules).runPending() == 1)
+        #expect(try env.index.analysis(forItem: item.id)?.qrCodes == ["Gutschein Kaffee"])
+        #expect(rules.probes.first??.contains("Gutschein Kaffee") == true)
     }
 }
