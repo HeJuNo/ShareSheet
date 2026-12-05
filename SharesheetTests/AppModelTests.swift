@@ -40,6 +40,18 @@ private final class Counter: @unchecked Sendable {
     func increment() { lock.withLock { count += 1 } }
 }
 
+private final class BoolBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: Bool
+
+    init(_ value: Bool = false) { storage = value }
+
+    var value: Bool {
+        get { lock.withLock { storage } }
+        set { lock.withLock { storage = newValue } }
+    }
+}
+
 @MainActor
 struct ModelEnv {
     let base: URL
@@ -68,7 +80,7 @@ struct ModelEnv {
         return AppModel(
             storeFactory: { iCloud ? store : nil }, index: index, inbox: inbox, runner: nil,
             extensionTemporaryRoot: temporaryRoot, redirects: redirects,
-            rulesRoot: { if let rulesRoot { rulesRoot } else { await ICloudLocator.libraryRoot() } },
+            rulesRoot: { rulesRoot ?? base },
             libraryKind: { libraryKind() }, useICloudLibrary: useICloud, resetLibrary: resetLibrary)
     }
 
@@ -204,6 +216,48 @@ struct AppModelTests {
         #expect(model.isLibraryAvailable)
         #expect(!model.isICloudAvailable)
         #expect(model.counts.all == 1)
+    }
+
+    @Test func aFailedSwitchKeepsTheLocalLibraryAndItsAnalysis() async throws {
+        let env = try ModelEnv()
+        let file = env.base.appending(path: "scan.pdf")
+        try Data("%PDF".utf8).write(to: file)
+        let item = try await env.store.create(
+            ItemDraft(type: .document, title: "T", fileSource: file), in: .unsorted)
+        try env.index.upsert(item)
+        try env.index.setAnalysis(
+            source: try #require(item.file), text: "x", keywords: [], suggestedTag: nil, qrCodes: ["Gutschein"])
+        let kind = KindBox(.local)
+        let model = env.model(libraryKind: { kind.kind }, useICloud: { /* still unavailable */ })
+        await model.refresh()
+        #expect(model.iCloudState == .local)
+
+        await model.switchToICloudLibrary()
+
+        #expect(model.iCloudState == .local)
+        #expect(try env.index.analysis(forItem: item.id) != nil)
+    }
+
+    @Test func switchingLibrariesReplacesTheStore() async throws {
+        let env = try ModelEnv()
+        let rootB = env.base.appending(path: "LibraryB", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: rootB.appending(path: "Unsorted"), withIntermediateDirectories: true)
+        let storeB = FolderItemStore(root: rootB)
+        _ = try await storeB.create(ItemDraft(type: .text, title: "From B"), in: .unsorted)
+        let kind = KindBox(.local)
+        let switched = BoolBox()
+        let model = AppModel(
+            storeFactory: { switched.value ? storeB : env.store }, index: env.index, inbox: env.inbox, runner: nil,
+            rulesRoot: { env.base }, libraryKind: { kind.kind },
+            useICloudLibrary: { kind.kind = .iCloud; switched.value = true }, resetLibrary: {})
+        await model.refresh()
+        #expect(model.iCloudState == .local)
+        #expect(model.items(LibraryQuery(scope: .all)).isEmpty)
+
+        await model.switchToICloudLibrary()
+
+        #expect(model.iCloudState == .available)
+        #expect(model.items(LibraryQuery(scope: .all)).map(\.title) == ["From B"])
     }
 
     @Test func switchingBackToICloudDropsTheLocalAnalysis() async throws {

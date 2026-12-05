@@ -287,14 +287,22 @@ enum TrashSettings {
 
     /// Leaves the local backup for iCloud. Local entries stay in their folder and are not merged.
     func switchToICloudLibrary() async {
+        // Running captures and analysis hold ids and paths from the old library and must not write into
+        // the new one; stop them before the store changes.
+        await stopCaptures()
+        debounceTask?.cancel()
         useICloudLibrary()
         changesTask?.cancel()
         changesTask = nil
+        let wasLocal = iCloudState == .local
         store = nil
         didConsolidateAttachments = false
         iCloudState = .unknown
-        try? index.clearAnalysis()
         await resetLibrary()
+        // A switch that falls back to the same local library keeps its analysis.
+        if wasLocal, await libraryKind() == .iCloud {
+            try? index.clearAnalysis()
+        }
         await refresh()
     }
 

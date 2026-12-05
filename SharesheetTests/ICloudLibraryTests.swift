@@ -30,6 +30,23 @@ struct ICloudLibraryTests {
         #expect(stores.allSatisfy { ($0 as AnyObject?) === first })
     }
 
+    @Test func resetResolvesTheLibraryAgain() async throws {
+        let firstRoot = FileManager.default.temporaryDirectory.appending(path: "ICloudLibraryTests-A-\(UUID().uuidString)")
+        let secondRoot = FileManager.default.temporaryDirectory.appending(path: "ICloudLibraryTests-B-\(UUID().uuidString)")
+        let calls = Calls()
+        let library = ICloudLibrary(locate: { () async -> URL? in
+            calls.increment()
+            return calls.count == 1 ? firstRoot : secondRoot
+        })
+
+        let first = await library.resolve()
+        #expect(first != nil)
+        await library.reset()
+        let second = await library.resolve()
+        #expect(second != nil)
+        #expect(calls.count == 2)
+    }
+
     @Test func anUnavailableLibraryIsAskedAgain() async throws {
         let calls = Calls()
         let library = ICloudLibrary {

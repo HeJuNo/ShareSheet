@@ -26,6 +26,33 @@ private final class SleepyTagger: DocumentTagging, @unchecked Sendable {
     }
 }
 
+/// Blocks in the analyzer's read until `release()`, then answers.
+private final class ReadGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var started = false
+    private var open = false
+    var hasStarted: Bool { lock.withLock { started } }
+    func release() { lock.withLock { open = true } }
+
+    func read() async -> (text: String, qrCodes: [String]) {
+        lock.withLock { started = true }
+        while !lock.withLock({ open }) { try? await Task.sleep(for: .milliseconds(10)) }
+        return ("Leimzwingen", [])
+    }
+}
+
+private final class AnalysisKindBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var storage: LibraryLocation.Kind?
+
+    init(_ kind: LibraryLocation.Kind?) { storage = kind }
+
+    var value: LibraryLocation.Kind? {
+        get { lock.withLock { storage } }
+        set { lock.withLock { storage = newValue } }
+    }
+}
+
 /// Holds every capture until `release()`, then fails it.
 private final class GatedCapturer: PageCapturing, @unchecked Sendable {
     private let lock = NSLock()
@@ -67,6 +94,29 @@ struct AppModelAnalysisTests {
         return AppModel(
             storeFactory: { store }, index: env.index, inbox: env.inbox, runner: runner, analyzer: analyzer,
             defaults: defaults, isForeground: isForeground)
+    }
+
+    @Test func aSwitchWaitsForRunningAnalysisBeforeChangingLibraries() async throws {
+        let env = try ModelEnv()
+        _ = try await addPDF(env)
+        let gate = ReadGate()
+        let kind = AnalysisKindBox(.local)
+        let analyzer = DocumentAnalyzer(
+            store: env.store, index: env.index, tagger: StubTagger(answer: nil), tagMode: { .off },
+            read: { _, _ in await gate.read() })
+        let model = AppModel(
+            storeFactory: { env.store }, index: env.index, inbox: env.inbox, runner: nil, analyzer: analyzer,
+            defaults: makeDefaults(), isForeground: { true }, rulesRoot: { env.base },
+            libraryKind: { kind.value }, useICloudLibrary: { kind.value = .iCloud }, resetLibrary: {})
+        await model.refresh()
+        try await waitUntil("analysis started") { gate.hasStarted }
+
+        let switching = Task { await model.switchToICloudLibrary() }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(model.iCloudState == .local, "the switch must wait for the running analysis")
+        gate.release()
+        await switching.value
+        #expect(model.iCloudState == .available)
     }
 
     @Test func refreshStartsAnalysisAndSearchFindsDocumentText() async throws {

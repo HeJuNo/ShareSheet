@@ -151,7 +151,7 @@ struct HomeView: View {
                     Label("New collection", systemImage: "plus")
                         .labelStyle(.iconOnly)
                 }
-                .disabled(!model.isICloudAvailable)
+                .disabled(!model.isLibraryAvailable)
             }
         }
         Section {
