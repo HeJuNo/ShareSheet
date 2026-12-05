@@ -44,7 +44,15 @@ struct SettingsView: View {
                         Label("Library", systemImage: iCloudIcon)
                     }
                     if model.isUsingLocalLibrary {
-                        Button("Use iCloud Drive") { confirmsUseICloud = true }
+                        Button("Use iCloud Drive") {
+                            showsStillUnavailable = false
+                            confirmsUseICloud = true
+                        }
+                        if showsStillUnavailable {
+                            Text("iCloud is still unavailable. The local backup stays active.")
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                        }
                     }
                     if model.lastImportProblemCount > 0 {
                         Label("Shares not imported: \(model.lastImportProblemCount)", systemImage: "exclamationmark.triangle")
@@ -57,17 +65,12 @@ struct SettingsView: View {
                     Button("Use iCloud Drive") {
                         Task {
                             await model.switchToICloudLibrary()
-                            if model.isUsingLocalLibrary { showsStillUnavailable = true }
+                            showsStillUnavailable = model.isUsingLocalLibrary
                         }
                     }
                     Button("Cancel", role: .cancel) {}
                 } message: {
                     Text("Local items stay in the backup and will no longer appear in the app.")
-                }
-                .alert("iCloud is still unavailable", isPresented: $showsStillUnavailable) {
-                    Button("OK") {}
-                } message: {
-                    Text("The local backup stays active.")
                 }
                 Section {
                     ForEach(AccountService.allCases) { service in

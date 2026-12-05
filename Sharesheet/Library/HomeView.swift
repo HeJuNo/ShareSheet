@@ -43,7 +43,7 @@ struct HomeView: View {
                         }
                         if model.isUsingLocalLibrary {
                             Section {
-                                Label("Using local backup", systemImage: "externaldrive")
+                                Label("iCloud unavailable — using the library on this iPhone", systemImage: "externaldrive")
                                     .foregroundStyle(.secondary)
                             }
                         }

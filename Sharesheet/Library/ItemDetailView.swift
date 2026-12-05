@@ -267,19 +267,29 @@ struct ItemDetailView: View {
                         ForEach(Array(analysis.qrCodes.enumerated()), id: \.offset) { _, code in
                             HStack(alignment: .firstTextBaseline) {
                                 Text(verbatim: code)
+                                    .monospaced()
+                                    .lineLimit(2)
                                     .textSelection(.enabled)
                                 Spacer(minLength: 8)
-                                if let url = Self.webURL(code) {
-                                    Button {
-                                        openURL(url)
-                                    } label: {
-                                        Image(systemName: "safari")
-                                            .frame(minWidth: 44, minHeight: 44)
-                                            .contentShape(Rectangle())
+                                Menu {
+                                    if let url = Self.webURL(code) {
+                                        Button {
+                                            openURL(url)
+                                        } label: {
+                                            Label("Open in Safari", systemImage: "safari")
+                                        }
                                     }
-                                    .buttonStyle(.borderless)
-                                    .accessibilityLabel("Open in Safari")
+                                    Button {
+                                        UIPasteboard.general.string = code
+                                    } label: {
+                                        Label("Copy", systemImage: "doc.on.doc")
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                        .frame(minWidth: 44, minHeight: 44)
+                                        .contentShape(Rectangle())
                                 }
+                                .accessibilityLabel("QR code actions")
                             }
                         }
                     }
