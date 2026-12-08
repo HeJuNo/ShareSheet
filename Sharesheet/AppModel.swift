@@ -828,6 +828,21 @@ enum TrashSettings {
         }
     }
 
+    /// The files of `relativePaths`, waiting for iCloud downloads; nil when any file cannot be resolved.
+    func attachmentURLs(_ relativePaths: [String]) async -> [URL]? {
+        await withTaskGroup(of: (Int, URL?).self) { group in
+            for (index, path) in relativePaths.enumerated() {
+                group.addTask { (index, await self.attachmentURL(path)) }
+            }
+            var found: [Int: URL] = [:]
+            for await (index, url) in group {
+                if let url { found[index] = url }
+            }
+            guard found.count == relativePaths.count else { return nil }
+            return relativePaths.indices.compactMap { found[$0] }
+        }
+    }
+
     /// False for an iCloud file whose content is not on the device yet, whose download this then requests.
     nonisolated private static func isDownloaded(_ url: URL) -> Bool {
         let values = try? url.resourceValues(forKeys: [.isUbiquitousItemKey, .ubiquitousItemDownloadingStatusKey])
