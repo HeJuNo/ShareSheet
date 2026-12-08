@@ -26,6 +26,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Saves photos and videos you share from a post to your photo library.</string>
 	<key>NSUbiquitousContainers</key>
 	<dict>
 		<key>SHARESHEET_ICLOUD_CONTAINER_KEY</key>

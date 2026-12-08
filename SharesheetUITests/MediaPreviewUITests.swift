@@ -42,6 +42,57 @@ final class MediaPreviewUITests: XCTestCase {
         XCTAssertCentered(app.images["Media 3 of 3"].firstMatch, in: app)
     }
 
+    func testSharesCurrentMediaFromViewer() throws {
+        let app = try openDetail()
+
+        let thumb = app.buttons["Media 1 of 3, image"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let share = app.buttons["Share current media"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), app.debugDescription)
+        share.tap()
+
+        assertShareSheet(in: app)
+        shot("share-current-media")
+    }
+
+    func testSharesVideoFromViewer() throws {
+        let app = try openDetail("Mixed Media")
+
+        let thumb = app.buttons["Media 2 of 5, video"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let share = app.buttons["Share current media"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 15), app.debugDescription)
+        share.tap()
+
+        assertShareSheet(in: app)
+        shot("share-video")
+    }
+
+    func testShareFollowsSwipedPage() throws {
+        let app = try openDetail()
+
+        let thumb = app.buttons["Media 1 of 3, image"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+        app.swipeLeft()
+        sleep(1)
+
+        let share = app.buttons["Share current media"].firstMatch
+        XCTAssertTrue(share.waitForExistence(timeout: 10), app.debugDescription)
+        share.tap()
+
+        assertShareSheet(in: app)
+        let caption = app.otherElements["LP.CaptionBar.TopCaption"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 5), app.debugDescription)
+        print("SHARE CAPTION:", caption.label)
+        XCTAssertEqual(caption.label, "media-test-2")
+        shot("share-page-2")
+    }
+
     /// Local probe: the mixed sample (image, video, HEIC, WebP, audio) shows which thumbnails Quick Look cannot make.
     func testMixedMediaThumbnails() throws {
         let app = XCUIApplication()
@@ -93,8 +144,14 @@ final class MediaPreviewUITests: XCTestCase {
         shot("spotify-playing")
     }
 
-    /// The sample post seeded into the simulator library; skipped where the seed is not present.
-    private func openDetail() throws -> XCUIApplication {
+    /// The system share sheet: its activity list, or the sheet itself on this iOS.
+    private func assertShareSheet(in app: XCUIApplication, file: StaticString = #filePath, line: UInt = #line) {
+        if app.otherElements["ActivityListView"].waitForExistence(timeout: 10) { return }
+        XCTAssertTrue(app.sheets.firstMatch.waitForExistence(timeout: 5), app.debugDescription, file: file, line: line)
+    }
+
+    /// A seeded item from the simulator library; skipped where the seed is not present.
+    private func openDetail(_ title: String = "Media Test") throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launch()
 
@@ -102,9 +159,9 @@ final class MediaPreviewUITests: XCTestCase {
         XCTAssertTrue(unsorted.waitForExistence(timeout: 15), app.debugDescription)
         unsorted.tap()
 
-        let item = app.staticTexts["Media Test"].firstMatch
+        let item = app.staticTexts[title].firstMatch
         guard item.waitForExistence(timeout: 10) else {
-            throw XCTSkip("Seed SimulatorLibrary/Unsorted/Media Test.md with three media files first.")
+            throw XCTSkip("Seed SimulatorLibrary/Unsorted/\(title).md with its media files first.")
         }
         item.tap()
         return app

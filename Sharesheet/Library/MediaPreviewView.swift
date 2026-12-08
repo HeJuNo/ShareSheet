@@ -147,8 +147,10 @@ private enum MediaThumbnailLoader {
 /// Full-screen pager over the post's media; swipe left/right for the next/previous item.
 struct MediaPreviewView: View {
     let paths: [String]
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var selection: Int
+    @State private var shareURL: URL?
 
     init(paths: [String], startIndex: Int) {
         self.paths = paths
@@ -188,17 +190,29 @@ struct MediaPreviewView: View {
             .ignoresSafeArea()
         }
         .overlay(alignment: .topTrailing) {
-            Button {
-                dismiss()
-            } label: {
-                Image(systemName: "xmark")
-                    .font(.headline)
-                    .frame(width: 44, height: 44)
-                    .background(.black.opacity(0.55), in: Circle())
-                    .foregroundStyle(.white)
+            HStack(spacing: 12) {
+                if let shareURL {
+                    ShareLink(item: shareURL) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.headline)
+                            .frame(width: 44, height: 44)
+                            .background(.black.opacity(0.55), in: Circle())
+                            .foregroundStyle(.white)
+                    }
+                    .accessibilityLabel(Text("Share current media"))
+                }
+                Button {
+                    dismiss()
+                } label: {
+                    Image(systemName: "xmark")
+                        .font(.headline)
+                        .frame(width: 44, height: 44)
+                        .background(.black.opacity(0.55), in: Circle())
+                        .foregroundStyle(.white)
+                }
+                .accessibilityLabel(Text("Close"))
             }
             .padding(12)
-            .accessibilityLabel(Text("Close"))
         }
         .overlay(alignment: .bottom) {
             if paths.count > 1 {
@@ -215,6 +229,12 @@ struct MediaPreviewView: View {
         }
         .preferredColorScheme(.dark)
         .allowsLandscape()
+        .task(id: selection) {
+            shareURL = nil
+            let url = await model.attachmentURL(paths[selection])
+            guard !Task.isCancelled else { return }
+            shareURL = url
+        }
         // Videos and Spotify previews are media playback: the playback category lets them be heard even with
         // the ring/silent switch on. Without it AVPlayer uses the ambient category and stays silent there.
         .onAppear {
