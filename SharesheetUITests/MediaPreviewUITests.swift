@@ -93,6 +93,17 @@ final class MediaPreviewUITests: XCTestCase {
         shot("share-page-2")
     }
 
+    func testSharesAllMediaFromDetail() throws {
+        let app = try openDetail()
+
+        let shareAll = app.buttons["Share all media"].firstMatch
+        XCTAssertTrue(shareAll.waitForExistence(timeout: 10), app.debugDescription)
+        shareAll.tap()
+
+        assertShareSheet(in: app)
+        shot("share-all-media")
+    }
+
     /// Local probe: the mixed sample (image, video, HEIC, WebP, audio) shows which thumbnails Quick Look cannot make.
     func testMixedMediaThumbnails() throws {
         let app = XCUIApplication()

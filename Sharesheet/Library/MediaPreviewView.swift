@@ -8,12 +8,26 @@ import SwiftUI
 struct MediaStrip: View {
     let paths: [String]
     let open: (Int) -> Void
+    @Environment(AppModel.self) private var model
+    @State private var shareURLs: [URL]?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Media")
-                .font(.footnote)
-                .foregroundStyle(.secondary)
+            HStack {
+                Text("Media")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if let shareURLs {
+                    ShareLink(items: shareURLs) {
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.footnote)
+                            .frame(width: 44, height: 44)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel(Text("Share all media"))
+                }
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     let cover = paths.first { MediaKind(path: $0) == .image }
@@ -26,6 +40,12 @@ struct MediaStrip: View {
             }
         }
         .padding(.horizontal, 16)
+        .task(id: paths) {
+            shareURLs = nil
+            let urls = await model.attachmentURLs(paths)
+            guard !Task.isCancelled else { return }
+            shareURLs = urls
+        }
     }
 }
 
