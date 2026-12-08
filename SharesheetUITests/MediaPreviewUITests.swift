@@ -69,6 +69,10 @@ final class MediaPreviewUITests: XCTestCase {
         share.tap()
 
         assertShareSheet(in: app)
+        let caption = app.otherElements["LP.CaptionBar.TopCaption"].firstMatch
+        XCTAssertTrue(caption.waitForExistence(timeout: 5), app.debugDescription)
+        print("SHARE CAPTION:", caption.label)
+        XCTAssertEqual(caption.label, "mixed-2")
         shot("share-video")
     }
 
