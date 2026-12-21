@@ -176,6 +176,25 @@ final class MediaPreviewUITests: XCTestCase {
         shot("zoom-rotated")
     }
 
+    func testPinchZoomsVideo() throws {
+        let app = try openDetail("Mixed Media")
+        let thumb = app.buttons["Media 2 of 5, video"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let video = app.descendants(matching: .any)["Video 2 of 5"].firstMatch
+        XCTAssertTrue(video.waitForExistence(timeout: 15), app.debugDescription)
+        XCTAssertEqual(video.value as? String, "100%")
+        video.pinch(withScale: 2, velocity: 1)
+        sleep(1)
+        print("VIDEO ZOOM:", video.value as? String ?? "nil")
+        XCTAssertNotEqual(video.value as? String, "100%")
+        video.pinch(withScale: 0.1, velocity: -1)
+        sleep(1)
+        XCTAssertEqual(video.value as? String, "100%")
+        shot("video-zoom")
+    }
+
     /// Local probe: the mixed sample (image, video, HEIC, WebP, audio) shows which thumbnails Quick Look cannot make.
     func testMixedMediaThumbnails() throws {
         let app = XCUIApplication()

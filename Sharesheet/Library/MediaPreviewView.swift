@@ -332,6 +332,7 @@ private struct MediaPreviewPage: View {
     @State private var resolved = false
     @State private var player: AVPlayer?
     @State private var image: UIImage?
+    @State private var videoSize: CGSize?
     @State private var missing = false
 
     /// Enough pixels for a phone screen at 3x, however large the original photo is.
@@ -352,8 +353,15 @@ private struct MediaPreviewPage: View {
                 }
             case .video:
                 if let player {
-                    VideoPlayer(player: player)
-                        .accessibilityLabel(Text("Video \(position + 1) of \(count)"))
+                    // shortcut: native VideoPlayer controls scale with the video while zoomed; a custom AVPlayerLayer
+                    // surface is needed if zoomed scrubbing matters.
+                    Zoomable(
+                        contentSize: videoSize ?? size, size: size, isSelected: isSelected,
+                        onZoomChange: onZoomChange
+                    ) {
+                        VideoPlayer(player: player)
+                            .accessibilityLabel(Text("Video \(position + 1) of \(count)"))
+                    }
                 } else if missing {
                     missingView
                 } else {
@@ -399,6 +407,16 @@ private struct MediaPreviewPage: View {
             switch kind {
             case .video:
                 if player == nil { player = AVPlayer(url: url) }
+                if videoSize == nil {
+                    let asset = AVURLAsset(url: url)
+                    if let track = try? await asset.loadTracks(withMediaType: .video).first,
+                       let natural = try? await track.load(.naturalSize),
+                       let transform = try? await track.load(.preferredTransform) {
+                        let transformed = natural.applying(transform)
+                        guard !Task.isCancelled else { return }
+                        videoSize = CGSize(width: abs(transformed.width), height: abs(transformed.height))
+                    }
+                }
             case .image:
                 if image == nil {
                     let pixelSize = Self.maxPixelSize
