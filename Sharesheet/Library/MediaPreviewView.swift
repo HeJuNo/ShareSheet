@@ -171,6 +171,7 @@ struct MediaPreviewView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var selection: Int
     @State private var shareURL: URL?
+    @State private var isZoomed = false
 
     init(paths: [String], startIndex: Int) {
         self.paths = paths
@@ -192,7 +193,8 @@ struct MediaPreviewView: View {
                             ForEach(paths.indices, id: \.self) { index in
                                 MediaPreviewPage(
                                     relativePath: paths[index], position: index, count: paths.count,
-                                    isSelected: selection == index, isNear: abs(index - selection) <= 1)
+                                    isSelected: selection == index, isNear: abs(index - selection) <= 1,
+                                    size: proxy.size, onZoomChange: { isZoomed = $0 })
                                     .frame(width: proxy.size.width, height: proxy.size.height)
                                     .id(index)
                             }
@@ -200,11 +202,13 @@ struct MediaPreviewView: View {
                         .scrollTargetLayout()
                     }
                     .scrollTargetBehavior(.paging)
+                    .scrollDisabled(isZoomed)
                     .scrollPosition(id: Binding(
                         get: { selection },
                         set: { if let page = $0 { selection = page } }))
                     .onAppear { scroller.scrollTo(selection, anchor: .center) }
                     .onChange(of: proxy.size) { _, _ in scroller.scrollTo(selection, anchor: .center) }
+                    .onChange(of: selection) { _, _ in isZoomed = false }
                 }
             }
             .ignoresSafeArea()
@@ -268,6 +272,52 @@ struct MediaPreviewView: View {
     }
 }
 
+/// Pinch-to-zoom and pan for one page; the content is fitted to the page and clamped to the media's edges.
+private struct Zoomable<Content: View>: View {
+    let contentSize: CGSize
+    let size: CGSize
+    let isSelected: Bool
+    let onZoomChange: (Bool) -> Void
+    @ViewBuilder var content: () -> Content
+    @State private var zoom = MediaZoom()
+
+    var body: some View {
+        content()
+            .frame(width: size.width, height: size.height)
+            .scaleEffect(zoom.scale)
+            .offset(zoom.offset)
+            .contentShape(Rectangle())
+            .simultaneousGesture(
+                MagnifyGesture()
+                    .onChanged { value in
+                        zoom.magnify(
+                            to: value.magnification, anchor: value.startAnchor, in: size, content: contentSize)
+                    }
+                    .onEnded { _ in zoom.endMagnify(in: size, content: contentSize) })
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 1)
+                    .onChanged { value in
+                        zoom.drag(by: value.translation, in: size, content: contentSize)
+                    }
+                    .onEnded { _ in zoom.endDrag() },
+                isEnabled: zoom.isZoomed)
+            .accessibilityValue(Text("\(zoom.percent)%"))
+            .accessibilityAction(named: Text("Zoom In")) {
+                zoom.setScale(zoom.scale * 2, in: size, content: contentSize)
+            }
+            .accessibilityAction(named: Text("Zoom Out")) {
+                zoom.setScale(zoom.scale / 2, in: size, content: contentSize)
+            }
+            .onChange(of: zoom.isZoomed) { _, zoomed in
+                if isSelected { onZoomChange(zoomed) }
+            }
+            .onChange(of: isSelected) { _, selected in
+                if !selected { zoom.reset() }
+            }
+            .onChange(of: size) { _, _ in zoom.reset() }
+    }
+}
+
 private struct MediaPreviewPage: View {
     let relativePath: String
     let position: Int
@@ -275,6 +325,8 @@ private struct MediaPreviewPage: View {
     let isSelected: Bool
     /// Selected page or one of its neighbours: load and keep the image/player ready before it scrolls in.
     let isNear: Bool
+    let size: CGSize
+    let onZoomChange: (Bool) -> Void
     @Environment(AppModel.self) private var model
     @State private var url: URL?
     @State private var resolved = false
@@ -309,10 +361,15 @@ private struct MediaPreviewPage: View {
                 }
             default:
                 if let image {
-                    Image(uiImage: image)
-                        .resizable()
-                        .scaledToFit()
-                        .accessibilityLabel(Text("Media \(position + 1) of \(count)"))
+                    Zoomable(
+                        contentSize: image.size, size: size, isSelected: isSelected,
+                        onZoomChange: onZoomChange
+                    ) {
+                        Image(uiImage: image)
+                            .resizable()
+                            .scaledToFit()
+                            .accessibilityLabel(Text("Media \(position + 1) of \(count)"))
+                    }
                 } else if missing {
                     missingView
                 } else {

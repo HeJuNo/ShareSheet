@@ -108,6 +108,74 @@ final class MediaPreviewUITests: XCTestCase {
         shot("share-all-media")
     }
 
+    func testPinchZoomsPhoto() throws {
+        let app = try openDetail()
+        let thumb = app.buttons["Media 1 of 3, image"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let image = app.images["Media 1 of 3"].firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 10), app.debugDescription)
+        XCTAssertEqual(image.value as? String, "100%")
+        image.pinch(withScale: 2, velocity: 1)
+        sleep(1)
+        print("PHOTO ZOOM:", image.value as? String ?? "nil")
+        XCTAssertNotEqual(image.value as? String, "100%")
+        image.pinch(withScale: 0.1, velocity: -1)
+        sleep(1)
+        XCTAssertEqual(image.value as? String, "100%")
+        shot("photo-zoom")
+    }
+
+    func testZoomedPageDoesNotSwipe() throws {
+        let app = try openDetail()
+        let thumb = app.buttons["Media 1 of 3, image"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let image = app.images["Media 1 of 3"].firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 10), app.debugDescription)
+        image.pinch(withScale: 2, velocity: 1)
+        sleep(1)
+        XCTAssertNotEqual(image.value as? String, "100%")
+
+        app.swipeLeft()
+        sleep(1)
+        let screen = app.windows.firstMatch.frame
+        XCTAssertGreaterThanOrEqual(
+            app.images["Media 2 of 3"].firstMatch.frame.minX, screen.width - 1,
+            "the pager moved while zoomed")
+
+        image.pinch(withScale: 0.1, velocity: -1)
+        sleep(1)
+        XCTAssertEqual(image.value as? String, "100%")
+        app.swipeLeft()
+        sleep(1)
+        XCTAssertCentered(app.images["Media 2 of 3"].firstMatch, in: app)
+        shot("zoom-page-lock")
+    }
+
+    func testRotationResetsZoom() throws {
+        addTeardownBlock { XCUIDevice.shared.orientation = .portrait }
+        let app = try openDetail()
+        let thumb = app.buttons["Media 1 of 3, image"].firstMatch
+        XCTAssertTrue(thumb.waitForExistence(timeout: 10), app.debugDescription)
+        thumb.tap()
+
+        let image = app.images["Media 1 of 3"].firstMatch
+        XCTAssertTrue(image.waitForExistence(timeout: 10), app.debugDescription)
+        image.pinch(withScale: 2, velocity: 1)
+        sleep(1)
+        XCTAssertNotEqual(image.value as? String, "100%")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        let rotated = app.images["Media 1 of 3"].firstMatch
+        XCTAssertTrue(rotated.waitForExistence(timeout: 5), app.debugDescription)
+        XCTAssertEqual(rotated.value as? String, "100%")
+        shot("zoom-rotated")
+    }
+
     /// Local probe: the mixed sample (image, video, HEIC, WebP, audio) shows which thumbnails Quick Look cannot make.
     func testMixedMediaThumbnails() throws {
         let app = XCUIApplication()
