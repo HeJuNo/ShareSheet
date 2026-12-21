@@ -9,6 +9,7 @@ struct MediaZoom: Equatable {
     private(set) var offset: CGSize = .zero
     private var baseScale: CGFloat = 1
     private var baseOffset: CGSize = .zero
+    private var isMagnifying = false
 
     var isZoomed: Bool { scale > 1 }
 
@@ -17,6 +18,10 @@ struct MediaZoom: Equatable {
 
     /// Applies a pinch whose cumulative magnification is `magnification`, keeping `anchor` fixed.
     mutating func magnify(to magnification: CGFloat, anchor: UnitPoint, in size: CGSize, content: CGSize) {
+        if !isMagnifying {
+            baseOffset = offset
+            isMagnifying = true
+        }
         let newScale = Self.clamped(baseScale * magnification, to: 1...Self.maxScale)
         let ratio = newScale / baseScale
         let anchorPoint = CGPoint(
@@ -39,10 +44,12 @@ struct MediaZoom: Equatable {
         offset = clampedOffset(offset, scale: scale, in: size, content: content)
         baseScale = scale
         baseOffset = offset
+        isMagnifying = false
     }
 
     /// Pans by the drag translation since the gesture began.
     mutating func drag(by translation: CGSize, in size: CGSize, content: CGSize) {
+        guard !isMagnifying else { return }
         offset = clampedOffset(
             CGSize(
                 width: baseOffset.width + translation.width,
@@ -52,6 +59,7 @@ struct MediaZoom: Equatable {
 
     /// Commits the drag.
     mutating func endDrag() {
+        guard !isMagnifying else { return }
         baseOffset = offset
     }
 
@@ -77,6 +85,7 @@ struct MediaZoom: Equatable {
         offset = .zero
         baseScale = 1
         baseOffset = .zero
+        isMagnifying = false
     }
 
     // MARK: Clamping

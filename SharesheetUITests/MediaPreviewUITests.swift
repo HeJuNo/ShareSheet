@@ -139,8 +139,12 @@ final class MediaPreviewUITests: XCTestCase {
         sleep(1)
         XCTAssertNotEqual(image.value as? String, "100%")
 
+        let before = centerPixels(XCUIScreen.main.screenshot())
         app.swipeLeft()
         sleep(1)
+        let after = centerPixels(XCUIScreen.main.screenshot())
+        XCTAssertNotNil(before)
+        XCTAssertNotEqual(before, after, "the media did not pan while zoomed")
         let screen = app.windows.firstMatch.frame
         XCTAssertGreaterThanOrEqual(
             app.images["Media 2 of 3"].firstMatch.frame.minX, screen.width - 1,
@@ -173,6 +177,10 @@ final class MediaPreviewUITests: XCTestCase {
         let rotated = app.images["Media 1 of 3"].firstMatch
         XCTAssertTrue(rotated.waitForExistence(timeout: 5), app.debugDescription)
         XCTAssertEqual(rotated.value as? String, "100%")
+        XCTAssertCentered(rotated, in: app)
+        app.swipeLeft()
+        sleep(1)
+        XCTAssertCentered(app.images["Media 2 of 3"].firstMatch, in: app)
         shot("zoom-rotated")
     }
 
@@ -277,6 +285,15 @@ final class MediaPreviewUITests: XCTestCase {
         XCTAssertTrue(image.exists, file: file, line: line)
         XCTAssertEqual(image.frame.minX, 0, accuracy: 1, file: file, line: line)
         XCTAssertEqual(image.frame.width, screen.width, accuracy: 1, file: file, line: line)
+    }
+
+    /// Pixel data of the middle third of the screen, away from the status bar and the viewer's overlays.
+    private func centerPixels(_ screenshot: XCUIScreenshot) -> Data? {
+        guard let cg = screenshot.image.cgImage,
+              let cropped = cg.cropping(to: CGRect(x: 0, y: cg.height / 3, width: cg.width, height: cg.height / 3)),
+              let data = cropped.dataProvider?.data
+        else { return nil }
+        return data as Data
     }
 
     private func shot(_ name: String) {

@@ -75,4 +75,29 @@ struct MediaZoomTests {
         #expect(zoom == MediaZoom())
         #expect(zoom.percent == 100)
     }
+
+    @Test func dragDuringPinchIsIgnored() {
+        var zoom = MediaZoom()
+        zoom.magnify(to: 2, anchor: .center, in: page, content: square)
+        zoom.endMagnify(in: page, content: square)
+        zoom.magnify(to: 2.5, anchor: .center, in: page, content: square)
+        let offsetInPinch = zoom.offset
+        zoom.drag(by: CGSize(width: 500, height: 0), in: page, content: square)
+        #expect(zoom.offset == offsetInPinch)
+        zoom.endDrag()
+        #expect(zoom.offset == offsetInPinch)
+        zoom.endMagnify(in: page, content: square)
+        zoom.drag(by: CGSize(width: 100, height: 0), in: page, content: square)
+        #expect(zoom.offset == CGSize(width: 100, height: 0))
+    }
+
+    @Test func pinchStartsFromTheDraggedOffset() {
+        var zoom = MediaZoom()
+        zoom.magnify(to: 2, anchor: .center, in: page, content: square)
+        zoom.endMagnify(in: page, content: square)
+        zoom.drag(by: CGSize(width: 50, height: 0), in: page, content: square)
+        zoom.magnify(to: 1, anchor: .center, in: page, content: square)
+        #expect(zoom.offset == CGSize(width: 50, height: 0))
+        zoom.endMagnify(in: page, content: square)
+    }
 }
