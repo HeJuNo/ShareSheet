@@ -272,49 +272,227 @@ struct MediaPreviewView: View {
     }
 }
 
-/// Pinch-to-zoom and pan for one page; the content is fitted to the page and clamped to the media's edges.
-private struct Zoomable<Content: View>: View {
+/// Pinch-to-zoom and pan for one page; the media view is fitted to the page and transformed on its UIKit layer,
+/// so panning never rebuilds or re-renders SwiftUI content per frame. The zoom is clamped to the media's edges.
+private struct Zoomable: View {
+    enum Media {
+        case photo(UIImage)
+        case video(AVPlayer)
+    }
+
+    let media: Media
     let contentSize: CGSize
     let size: CGSize
     let isSelected: Bool
+    let label: String
     let onZoomChange: (Bool) -> Void
-    @ViewBuilder var content: () -> Content
-    @State private var zoom = MediaZoom()
+    @State private var controller = ZoomController()
+    @State private var isZoomed = false
+    @State private var percent = 100
 
     var body: some View {
-        content()
+        content
             .frame(width: size.width, height: size.height)
-            .scaleEffect(zoom.scale)
-            .offset(zoom.offset)
             .contentShape(Rectangle())
-            .simultaneousGesture(
-                MagnifyGesture()
-                    .onChanged { value in
-                        zoom.magnify(
-                            to: value.magnification, anchor: value.startAnchor, in: size, content: contentSize)
-                    }
-                    .onEnded { _ in zoom.endMagnify(in: size, content: contentSize) })
-            .highPriorityGesture(
-                DragGesture(minimumDistance: 1)
-                    .onChanged { value in
-                        zoom.drag(by: value.translation, in: size, content: contentSize)
-                    }
-                    .onEnded { _ in zoom.endDrag() },
-                isEnabled: zoom.isZoomed)
-            .accessibilityValue(Text("\(zoom.percent)%"))
-            .accessibilityAction(named: Text("Zoom In")) {
-                zoom.setScale(zoom.scale * 2, in: size, content: contentSize)
-            }
-            .accessibilityAction(named: Text("Zoom Out")) {
-                zoom.setScale(zoom.scale / 2, in: size, content: contentSize)
-            }
-            .onChange(of: zoom.isZoomed) { _, zoomed in
-                if isSelected { onZoomChange(zoomed) }
-            }
+            .simultaneousGesture(magnifyGesture)
+            .highPriorityGesture(dragGesture, isEnabled: isZoomed)
+            .accessibilityValue(Text("\(percent)%"))
+            .accessibilityAction(named: Text("Zoom In")) { setScale(controller.zoom.scale * 2) }
+            .accessibilityAction(named: Text("Zoom Out")) { setScale(controller.zoom.scale / 2) }
             .onChange(of: isSelected) { _, selected in
-                if !selected { zoom.reset() }
+                if !selected { reset() }
             }
-            .onChange(of: size) { _, _ in zoom.reset() }
+            .onChange(of: size) { _, _ in reset() }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch media {
+        case .photo(let image):
+            PhotoZoomView(image: image, controller: controller)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(Text(label))
+                .accessibilityAddTraits(.isImage)
+        case .video(let player):
+            // shortcut: native video controls scale with the video while zoomed; a custom AVPlayerLayer surface
+            // is needed if zoomed scrubbing matters.
+            PlayerZoomView(player: player, controller: controller)
+                .accessibilityLabel(Text(label))
+        }
+    }
+
+    private var magnifyGesture: some Gesture {
+        MagnifyGesture()
+            .onChanged { value in
+                controller.magnify(
+                    to: value.magnification, anchor: value.startAnchor, in: size, content: contentSize)
+                syncZoom()
+            }
+            .onEnded { _ in
+                controller.endMagnify(in: size, content: contentSize)
+                syncZoom()
+                percent = controller.zoom.percent
+            }
+    }
+
+    private var dragGesture: some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { value in
+                controller.drag(by: value.translation, in: size, content: contentSize)
+            }
+            .onEnded { _ in controller.endDrag() }
+    }
+
+    private func setScale(_ scale: CGFloat) {
+        controller.setScale(scale, in: size, content: contentSize)
+        syncZoom()
+        percent = controller.zoom.percent
+    }
+
+    /// Keeps the pager lock in step with the zoom without touching SwiftUI state on pan updates.
+    private func syncZoom() {
+        let zoomed = controller.zoom.isZoomed
+        guard zoomed != isZoomed else { return }
+        isZoomed = zoomed
+        if isSelected { onZoomChange(zoomed) }
+    }
+
+    private func reset() {
+        controller.reset()
+        percent = 100
+        if isZoomed {
+            isZoomed = false
+            if isSelected { onZoomChange(false) }
+        }
+    }
+}
+
+/// Applies the zoom/pan transform directly to the media's UIKit view; SwiftUI is not re-rendered while dragging.
+@MainActor
+private final class ZoomController {
+    var zoom = MediaZoom()
+    weak var target: UIView?
+
+    var transform: CGAffineTransform {
+        CGAffineTransform(a: zoom.scale, b: 0, c: 0, d: zoom.scale, tx: zoom.offset.width, ty: zoom.offset.height)
+    }
+
+    func apply() {
+        target?.transform = transform
+    }
+
+    func magnify(to magnification: CGFloat, anchor: UnitPoint, in size: CGSize, content: CGSize) {
+        zoom.magnify(to: magnification, anchor: anchor, in: size, content: content)
+        apply()
+    }
+
+    func endMagnify(in size: CGSize, content: CGSize) {
+        zoom.endMagnify(in: size, content: content)
+        apply()
+    }
+
+    func drag(by translation: CGSize, in size: CGSize, content: CGSize) {
+        zoom.drag(by: translation, in: size, content: content)
+        apply()
+    }
+
+    func endDrag() {
+        zoom.endDrag()
+    }
+
+    func setScale(_ scale: CGFloat, in size: CGSize, content: CGSize) {
+        zoom.setScale(scale, in: size, content: content)
+        apply()
+    }
+
+    func reset() {
+        zoom.reset()
+        apply()
+    }
+}
+
+/// A page-sized container the SwiftUI frame resizes; the image view inside carries the transform.
+private struct PhotoZoomView: UIViewRepresentable {
+    let image: UIImage
+    let controller: ZoomController
+
+    func makeUIView(context: Context) -> PhotoZoomContainer {
+        let container = PhotoZoomContainer()
+        let imageView = UIImageView(image: image)
+        imageView.contentMode = .scaleAspectFit
+        imageView.backgroundColor = .clear
+        imageView.isAccessibilityElement = false
+        container.addSubview(imageView)
+        container.imageView = imageView
+        controller.target = imageView
+        controller.apply()
+        return container
+    }
+
+    func updateUIView(_ container: PhotoZoomContainer, context: Context) {
+        container.imageView?.image = image
+        if let imageView = container.imageView, controller.target !== imageView {
+            controller.target = imageView
+        }
+        controller.apply()
+    }
+}
+
+private final class PhotoZoomContainer: UIView {
+    var imageView: UIImageView?
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        imageView?.bounds = CGRect(origin: .zero, size: bounds.size)
+        imageView?.center = CGPoint(x: bounds.midX, y: bounds.midY)
+    }
+}
+
+private struct PlayerZoomView: UIViewControllerRepresentable {
+    let player: AVPlayer
+    let controller: ZoomController
+
+    func makeUIViewController(context: Context) -> ZoomPlayerHost {
+        let host = ZoomPlayerHost()
+        host.loadViewIfNeeded()
+        host.setPlayer(player)
+        controller.target = host.playerController.view
+        controller.apply()
+        return host
+    }
+
+    func updateUIViewController(_ host: ZoomPlayerHost, context: Context) {
+        host.setPlayer(player)
+        let target = host.playerController.view
+        if controller.target !== target {
+            controller.target = target
+        }
+        controller.apply()
+    }
+}
+
+private final class ZoomPlayerHost: UIViewController {
+    let playerController = AVPlayerViewController()
+
+    override func viewDidLoad() {
+        super.viewDidLoad()
+        view.backgroundColor = .clear
+        addChild(playerController)
+        playerController.view.backgroundColor = .black
+        playerController.view.frame = view.bounds
+        view.addSubview(playerController.view)
+        playerController.didMove(toParent: self)
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        playerController.view.bounds = CGRect(origin: .zero, size: view.bounds.size)
+        playerController.view.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY)
+    }
+
+    func setPlayer(_ player: AVPlayer) {
+        if playerController.player !== player {
+            playerController.player = player
+        }
     }
 }
 
@@ -353,15 +531,9 @@ private struct MediaPreviewPage: View {
                 }
             case .video:
                 if let player {
-                    // shortcut: native VideoPlayer controls scale with the video while zoomed; a custom AVPlayerLayer
-                    // surface is needed if zoomed scrubbing matters.
                     Zoomable(
-                        contentSize: videoSize ?? size, size: size, isSelected: isSelected,
-                        onZoomChange: onZoomChange
-                    ) {
-                        VideoPlayer(player: player)
-                            .accessibilityLabel(Text("Video \(position + 1) of \(count)"))
-                    }
+                        media: .video(player), contentSize: videoSize ?? size, size: size, isSelected: isSelected,
+                        label: "Video \(position + 1) of \(count)", onZoomChange: onZoomChange)
                 } else if missing {
                     missingView
                 } else {
@@ -370,14 +542,8 @@ private struct MediaPreviewPage: View {
             default:
                 if let image {
                     Zoomable(
-                        contentSize: image.size, size: size, isSelected: isSelected,
-                        onZoomChange: onZoomChange
-                    ) {
-                        Image(uiImage: image)
-                            .resizable()
-                            .scaledToFit()
-                            .accessibilityLabel(Text("Media \(position + 1) of \(count)"))
-                    }
+                        media: .photo(image), contentSize: image.size, size: size, isSelected: isSelected,
+                        label: "Media \(position + 1) of \(count)", onZoomChange: onZoomChange)
                 } else if missing {
                     missingView
                 } else {
