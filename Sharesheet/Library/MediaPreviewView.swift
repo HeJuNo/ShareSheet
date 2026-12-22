@@ -295,7 +295,6 @@ private struct Zoomable: View {
             .frame(width: size.width, height: size.height)
             .contentShape(Rectangle())
             .simultaneousGesture(magnifyGesture)
-            .highPriorityGesture(dragGesture, isEnabled: isZoomed)
             .accessibilityValue(Text("\(percent)%"))
             .accessibilityAction(named: Text("Zoom In")) { setScale(controller.zoom.scale * 2) }
             .accessibilityAction(named: Text("Zoom Out")) { setScale(controller.zoom.scale / 2) }
@@ -315,7 +314,7 @@ private struct Zoomable: View {
         case .video(let player):
             // shortcut: native video controls scale with the video while zoomed; a custom AVPlayerLayer surface
             // is needed if zoomed scrubbing matters.
-            PlayerZoomView(player: player, controller: controller)
+            PlayerZoomView(player: player, contentSize: contentSize, controller: controller)
                 .accessibilityLabel(Text(label))
         }
     }
@@ -332,14 +331,6 @@ private struct Zoomable: View {
                 syncZoom()
                 percent = controller.zoom.percent
             }
-    }
-
-    private var dragGesture: some Gesture {
-        DragGesture(minimumDistance: 1)
-            .onChanged { value in
-                controller.drag(by: value.translation, in: size, content: contentSize)
-            }
-            .onEnded { _ in controller.endDrag() }
     }
 
     private func setScale(_ scale: CGFloat) {
@@ -368,9 +359,12 @@ private struct Zoomable: View {
 
 /// Applies the zoom/pan transform directly to the media's UIKit view; SwiftUI is not re-rendered while dragging.
 @MainActor
-private final class ZoomController {
+private final class ZoomController: NSObject {
     var zoom = MediaZoom()
     weak var target: UIView?
+    private weak var panRecognizer: UIPanGestureRecognizer?
+    private weak var panView: UIView?
+    private var panContent = CGSize.zero
 
     var transform: CGAffineTransform {
         CGAffineTransform(a: zoom.scale, b: 0, c: 0, d: zoom.scale, tx: zoom.offset.width, ty: zoom.offset.height)
@@ -378,6 +372,36 @@ private final class ZoomController {
 
     func apply() {
         target?.transform = transform
+        panRecognizer?.isEnabled = zoom.isZoomed
+    }
+
+    /// Pans with a UIKit recognizer: a SwiftUI DragGesture only delivered its callbacks when the finger lifted.
+    /// It stays off while unzoomed so the pager keeps its swipes.
+    func installPan(on view: UIView, content: CGSize) {
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.maximumNumberOfTouches = 1
+        pan.isEnabled = zoom.isZoomed
+        view.addGestureRecognizer(pan)
+        panRecognizer = pan
+        panView = view
+        panContent = content
+    }
+
+    func setPanContent(_ content: CGSize) {
+        panContent = content
+    }
+
+    @objc private func handlePan(_ recognizer: UIPanGestureRecognizer) {
+        guard let view = panView else { return }
+        switch recognizer.state {
+        case .changed:
+            let translation = recognizer.translation(in: view)
+            drag(by: CGSize(width: translation.x, height: translation.y), in: view.bounds.size, content: panContent)
+        case .ended, .cancelled, .failed:
+            endDrag()
+        default:
+            break
+        }
     }
 
     func magnify(to magnification: CGFloat, anchor: UnitPoint, in size: CGSize, content: CGSize) {
@@ -424,6 +448,7 @@ private struct PhotoZoomView: UIViewRepresentable {
         container.addSubview(imageView)
         container.imageView = imageView
         controller.target = imageView
+        controller.installPan(on: container, content: image.size)
         controller.apply()
         return container
     }
@@ -449,6 +474,7 @@ private final class PhotoZoomContainer: UIView {
 
 private struct PlayerZoomView: UIViewControllerRepresentable {
     let player: AVPlayer
+    let contentSize: CGSize
     let controller: ZoomController
 
     func makeUIViewController(context: Context) -> ZoomPlayerHost {
@@ -456,6 +482,7 @@ private struct PlayerZoomView: UIViewControllerRepresentable {
         host.loadViewIfNeeded()
         host.setPlayer(player)
         controller.target = host.playerController.view
+        controller.installPan(on: host.view, content: contentSize)
         controller.apply()
         return host
     }
@@ -466,6 +493,7 @@ private struct PlayerZoomView: UIViewControllerRepresentable {
         if controller.target !== target {
             controller.target = target
         }
+        controller.setPanContent(contentSize)
         controller.apply()
     }
 }
