@@ -37,9 +37,8 @@ jobs:
 
       - name: Sync clock
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq ntpsec-ntpdate
-          sudo ntpdate -t 10 time.windows.com
+          sudo chronyc waitsync 15
+          sudo chronyc -N tracking
 
       - name: Fastlane Provision
         run: bundle exec fastlane identifiers
