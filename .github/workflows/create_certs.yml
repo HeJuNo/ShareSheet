@@ -22,7 +22,7 @@ jobs:
   create_certs:
     name: Certificates
     needs: validate
-    runs-on: macos-26
+    runs-on: ubuntu-26.04
     outputs:
       new_certificate_needed: ${{ steps.set_output.outputs.new_certificate_needed }}
 
@@ -30,21 +30,21 @@ jobs:
       - name: Checkout Repo
         uses: actions/checkout@v7
 
+      - name: Install Project Dependencies
+        run: bundle install
+
       - name: Patch Match Tables
         run: |
-          TABLE_PRINTER_PATH=$(ruby -e 'puts Gem::Specification.find_by_name("fastlane").gem_dir')/match/lib/match/table_printer.rb
+          TABLE_PRINTER_PATH=$(bundle exec ruby -e 'puts Gem::Specification.find_by_name("fastlane").gem_dir')/match/lib/match/table_printer.rb
           if [ -f "$TABLE_PRINTER_PATH" ]; then
-            sed -i "" "/puts(Terminal::Table.new(params))/d" "$TABLE_PRINTER_PATH"
+            sed -i.bak "/puts(Terminal::Table.new(params))/d" "$TABLE_PRINTER_PATH"
           else
             echo "table_printer.rb not found"
             exit 1
           fi
 
-      - name: Install Project Dependencies
-        run: bundle install
-
       - name: Sync clock
-        run: sudo sntp -sS time.windows.com
+        run: sudo date -s "$(curl -fsSI https://www.apple.com | tr -d '\r' | sed -n 's/^[Dd]ate: //p')"
 
       - name: Check and create or update Distribution certificate and profiles if needed
         run: |
@@ -85,7 +85,7 @@ jobs:
   nuke_certs:
     name: Nuke certificates
     needs: [validate, create_certs]
-    runs-on: macos-26
+    runs-on: ubuntu-26.04
     if: ${{ (needs.create_certs.outputs.new_certificate_needed == 'true' && vars.ENABLE_NUKE_CERTS == 'true') || vars.FORCE_NUKE_CERTS == 'true' }}
     steps:
       - name: Output from check_certs

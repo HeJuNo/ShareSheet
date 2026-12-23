@@ -109,7 +109,7 @@ platform :ios do
     )
 
     gym(
-      export_method: "app-store",
+      export_method: "app-store-connect",
       project: PROJECT,
       scheme: TARGET,
       output_name: "Sharesheet.ipa",
