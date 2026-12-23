@@ -44,7 +44,10 @@ jobs:
           fi
 
       - name: Sync clock
-        run: sudo date -s "$(curl -fsSI https://www.apple.com | tr -d '\r' | sed -n 's/^[Dd]ate: //p')"
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ntpsec-ntpdate
+          sudo ntpdate -t 10 time.windows.com
 
       - name: Check and create or update Distribution certificate and profiles if needed
         run: |
