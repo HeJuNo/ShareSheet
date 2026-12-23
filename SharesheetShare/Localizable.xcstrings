@@ -113,6 +113,9 @@
     "Nothing to save" : {
       "extractionState" : "manual"
     },
+    "Received: %@" : {
+
+    },
     "Remove" : {
       "extractionState" : "manual"
     },

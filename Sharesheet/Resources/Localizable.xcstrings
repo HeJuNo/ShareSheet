@@ -1,14 +1,48 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "“%@” can’t be restored afterwards." : {
+
+    },
+    "%@ days" : {
+
+    },
+    "%@ items" : {
+
+    },
+    "%@ items changed." : {
+
+    },
+    "%@ items couldn’t be loaded" : {
+
+    },
+    "%@ items would change: %@ tags added, %@ moved, %@ dates, %@ fields and %@ titles set." : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%1$@ items would change: %2$@ tags added, %3$@ moved, %4$@ dates, %5$@ fields and %6$@ titles set."
+          }
+        }
+      }
+    },
     "Add a note" : {
       "extractionState" : "manual"
+    },
+    "Add tag" : {
+
     },
     "Add tags" : {
       "extractionState" : "manual"
     },
     "All" : {
       "extractionState" : "manual"
+    },
+    "All conditions" : {
+
+    },
+    "All items in the Trash are deleted for good." : {
+
     },
     "All tags" : {
       "extractionState" : "manual"
@@ -31,6 +65,9 @@
     "Article" : {
       "extractionState" : "manual"
     },
+    "At least one condition" : {
+
+    },
     "Audio" : {
       "extractionState" : "manual"
     },
@@ -39,6 +76,12 @@
     },
     "Book" : {
       "extractionState" : "manual"
+    },
+    "Calculate field" : {
+
+    },
+    "Calculations need a {Zahl} pattern and a number, and cannot divide by 0." : {
+
     },
     "Cancel" : {
       "extractionState" : "manual"
@@ -57,6 +100,12 @@
     },
     "Checking…" : {
       "extractionState" : "manual"
+    },
+    "Choose existing" : {
+
+    },
+    "Choose…" : {
+
     },
     "Close" : {
       "extractionState" : "manual"
@@ -106,6 +155,22 @@
     "Delete this item?" : {
       "extractionState" : "manual"
     },
+    "Deleted" : {
+
+    },
+    "Deleted %@" : {
+
+    },
+    "Deleted %@ · removed in %@ days" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Deleted %1$@ · removed in %2$@ days"
+          }
+        }
+      }
+    },
     "Dismiss" : {
       "extractionState" : "manual"
     },
@@ -136,8 +201,20 @@
     "Highlights" : {
       "extractionState" : "manual"
     },
+    "iCloud Drive" : {
+      "extractionState" : "manual"
+    },
+    "iCloud unavailable" : {
+      "extractionState" : "manual"
+    },
+    "If" : {
+
+    },
     "Image" : {
       "extractionState" : "manual"
+    },
+    "Incomplete, not applied" : {
+
     },
     "Keywords" : {
       "extractionState" : "manual"
@@ -154,8 +231,14 @@
     "Move items to Unsorted and delete" : {
       "extractionState" : "manual"
     },
+    "Move to collection" : {
+
+    },
     "Name" : {
       "extractionState" : "manual"
+    },
+    "New %@" : {
+
     },
     "New collection" : {
       "extractionState" : "manual"
@@ -163,17 +246,29 @@
     "New collection…" : {
       "extractionState" : "manual"
     },
+    "No existing item matches a rule in a way that would change it." : {
+
+    },
     "No items" : {
       "extractionState" : "manual"
     },
+    "No rules yet. Add one with +." : {
+
+    },
+    "None" : {
+
+    },
     "Note" : {
+      "extractionState" : "manual"
+    },
+    "Off" : {
       "extractionState" : "manual"
     },
     "OK" : {
       "extractionState" : "manual"
     },
-    "Off" : {
-      "extractionState" : "manual"
+    "Open %@" : {
+
     },
     "Open in Safari" : {
       "extractionState" : "manual"
@@ -181,14 +276,44 @@
     "Rebuild index" : {
       "extractionState" : "manual"
     },
+    "Received: %@" : {
+
+    },
+    "Restore" : {
+
+    },
     "Retry" : {
       "extractionState" : "manual"
+    },
+    "Rule" : {
+
+    },
+    "Rules are stored in the iCloud library, which isn’t available." : {
+
+    },
+    "Rules no longer change this field after you edit it." : {
+
+    },
+    "Rules on document text only apply to documents that were analyzed." : {
+
+    },
+    "Rules only add tags, and only move items out of Unsorted." : {
+
     },
     "Search" : {
       "extractionState" : "manual"
     },
     "Set automatically" : {
       "extractionState" : "manual"
+    },
+    "Set date from text" : {
+
+    },
+    "Set field from text" : {
+
+    },
+    "Set title" : {
+
     },
     "Settings" : {
       "extractionState" : "manual"
@@ -211,20 +336,38 @@
     "Tags" : {
       "extractionState" : "manual"
     },
-    "Without Apple Intelligence, tags are matched against your tagged documents and a few common kinds." : {
+    "Tags are only added, and items are only moved out of Unsorted." : {
+
+    },
+    "Text" : {
       "extractionState" : "manual"
     },
-    "With" : {
-      "extractionState" : "manual"
+    "The file you wrote is kept as rules.json.broken." : {
+
     },
-    "Without" : {
-      "extractionState" : "manual"
+    "The formula needs at least one field name in braces and must be valid." : {
+
+    },
+    "The pattern needs {Datum} exactly once and {Uhrzeit} at most once." : {
+
+    },
+    "The pattern needs exactly one of {Zahl}, {Datum} or {Text}." : {
+
+    },
+    "The rules file can’t be read, so rules can’t be changed." : {
+
     },
     "The rules file is invalid, so no rules are applied." : {
       "extractionState" : "manual"
     },
-    "Text" : {
-      "extractionState" : "manual"
+    "The template needs at least one field name in braces." : {
+
+    },
+    "The unreadable file is kept as rules.json.broken." : {
+
+    },
+    "Then" : {
+
     },
     "This item no longer exists" : {
       "extractionState" : "manual"
@@ -235,6 +378,9 @@
     "Top level" : {
       "extractionState" : "manual"
     },
+    "Trash" : {
+
+    },
     "Unavailable" : {
       "extractionState" : "manual"
     },
@@ -243,6 +389,18 @@
     },
     "Unsorted" : {
       "extractionState" : "manual"
+    },
+    "Use {Datum} for the date and {Uhrzeit} for the time, e.g. Ihr Einkauf am {Datum} um {Uhrzeit} Uhr." : {
+
+    },
+    "Use {Zahl}, {Datum} or {Text} once, e.g. Gesamtbetrag (EUR) {Zahl}. A number format makes 1.234 clear: {Zahl|#.###,##} is German, {Zahl|#,###.##} English." : {
+
+    },
+    "Use field names in braces with + − × ÷ and parentheses, e.g. {Netto} + {MwSt}. Fields without a value leave this field unchanged." : {
+
+    },
+    "Use field names in braces, e.g. Tesla {Rechnungsdatum}. Fields are read before the title is set." : {
+
     },
     "Version" : {
       "extractionState" : "manual"
@@ -253,10 +411,13 @@
     "View archive" : {
       "extractionState" : "manual"
     },
-    "iCloud Drive" : {
+    "With" : {
       "extractionState" : "manual"
     },
-    "iCloud unavailable" : {
+    "Without" : {
+      "extractionState" : "manual"
+    },
+    "Without Apple Intelligence, tags are matched against your tagged documents and a few common kinds." : {
       "extractionState" : "manual"
     }
   },
