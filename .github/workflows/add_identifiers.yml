@@ -3,28 +3,34 @@ run-name: Add Identifiers (${{ github.ref_name }})
 on:
   workflow_dispatch:
 
+env:
+  FASTLANE_SKIP_UPDATE_CHECK: true
+
 jobs:
   validate:
     name: Validate
     uses: ./.github/workflows/validate_secrets.yml
     secrets: inherit
-
+  
   identifiers:
     name: Add Identifiers
     needs: validate
     runs-on: ubuntu-26.04
     steps:
+      # Checks-out the repo
       - name: Checkout Repo
-        uses: actions/checkout@v7
+        uses: actions/checkout@v5
 
       - name: Set up Ruby
         uses: ruby/setup-ruby@v1
         with:
           ruby-version: '3.4'
 
+      # Install project dependencies
       - name: Install Project Dependencies
         run: bundle install
 
+      # Patch Fastlane Match to not print tables
       - name: Patch Match Tables
         run: |
           TABLE_PRINTER_PATH=$(bundle exec ruby -e 'puts Gem::Specification.find_by_name("fastlane").gem_dir')/match/lib/match/table_printer.rb
@@ -39,7 +45,8 @@ jobs:
         run: |
           sudo chronyc waitsync 15
           sudo chronyc -N tracking
-
+      
+      # Create or update identifiers for app
       - name: Fastlane Provision
         run: bundle exec fastlane identifiers
         env:
